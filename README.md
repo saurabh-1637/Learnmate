@@ -31,7 +31,7 @@ When students use general-purpose AI chatbots for computer science practice, the
 ├── backend/
 │   ├── .env.example          # Backend environment template
 │   ├── package.json          # Backend dependencies and scripts
-│   ├── server.js             # Standalone Express backend entry point (port 5000)
+│   ├── server.js             # Standalone Express backend entry point (port 5001)
 │   ├── src/
 │   │   ├── config.js         # Zod environment variable validation
 │   │   ├── routes.js         # Zod input validation, rate limiting, and API routes
@@ -145,7 +145,7 @@ Copy `backend/.env.example` to `backend/.env`:
 DATABASE_URL=postgresql://user:password@your-neon-host.neon.tech/learnmate?sslmode=require
 GEMINI_API_KEY=your_api_key_here
 GEMINI_MODEL=gemini-4-hydrogen
-PORT=5000
+PORT=5001
 FRONTEND_URL=http://localhost:5173
 RATE_LIMIT_MAX=30
 ```
@@ -165,7 +165,7 @@ npm --prefix backend run db:migrate
 npm run dev
 ```
 
-**Split development servers (backend on `5000`, Vite frontend on `5173`)**:
+**Split development servers (backend on `5001`, Vite frontend on `5173`)**:
 ```bash
 npm --prefix backend run dev
 npm run dev:client

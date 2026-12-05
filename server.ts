@@ -11,10 +11,27 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Load root .env and optional backend/.env without overriding runtime secrets
+// Keep backend/.env's PORT separate from the unified server's PORT (3000)
 dotenv.config();
 const backendEnvPath = path.resolve(__dirname, 'backend/.env');
 if (fs.existsSync(backendEnvPath)) {
-  dotenv.config({ path: backendEnvPath });
+  const parsedBackendEnv = dotenv.parse(fs.readFileSync(backendEnvPath, 'utf8'));
+  for (const [key, value] of Object.entries(parsedBackendEnv)) {
+    if (key === 'PORT') {
+      if (!process.env.BACKEND_PORT && value) {
+        process.env.BACKEND_PORT = value;
+      }
+      continue;
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
+
+const resolvedBackendPort = process.env.BACKEND_PORT || '5001';
+if (!process.env.BACKEND_URL) {
+  process.env.BACKEND_URL = `http://localhost:${resolvedBackendPort}`;
 }
 
 async function startServer() {

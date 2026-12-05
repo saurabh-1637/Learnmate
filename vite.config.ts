@@ -1,10 +1,18 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const backendEnvPath = path.resolve(__dirname, 'backend/.env');
+  const backendEnv = fs.existsSync(backendEnvPath)
+    ? dotenv.parse(fs.readFileSync(backendEnvPath, 'utf8'))
+    : {};
+  const backendPort = process.env.BACKEND_PORT || backendEnv.PORT || '5001';
+  const backendTarget = process.env.BACKEND_URL || `http://localhost:${backendPort}`;
+
   return {
     plugins: [
       react(),
@@ -41,7 +49,7 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
       proxy: {
         '/api': {
-          target: process.env.BACKEND_URL || 'http://localhost:5000',
+          target: backendTarget,
           changeOrigin: true,
         },
       },
