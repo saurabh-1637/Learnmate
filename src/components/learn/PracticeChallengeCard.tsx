@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Code2, Send, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { LIQUID_EASE } from '../../animations/variants';
@@ -34,25 +34,36 @@ export const PracticeChallengeCard = memo(function PracticeChallengeCard({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (isSubmitting || isRunComplete || !isTutorReady) return;
+  const handleSubmit = useCallback(
+    async (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      if (isSubmitting || isRunComplete || !isTutorReady) return;
 
-    if (!answer.trim()) {
-      setValidationError('Please enter your step-by-step reasoning before submitting.');
-      textareaRef.current?.focus();
-      return;
-    }
+      if (!answer.trim()) {
+        setValidationError('Please enter your step-by-step reasoning before submitting.');
+        textareaRef.current?.focus();
+        return;
+      }
 
-    if (answer.length > 1000) {
-      setValidationError('Please keep your reasoning within 1000 characters.');
-      textareaRef.current?.focus();
-      return;
-    }
+      if (answer.length > 1000) {
+        setValidationError('Please keep your reasoning within 1000 characters.');
+        textareaRef.current?.focus();
+        return;
+      }
 
-    setValidationError('');
-    await onSubmitAnswer(answer);
-  }
+      setValidationError('');
+      await onSubmitAnswer(answer);
+    },
+    [answer, isRunComplete, isSubmitting, isTutorReady, onSubmitAnswer]
+  );
+
+  const handleTextareaChange = useCallback(
+    (e: ChangeEvent<HTMLTextAreaElement>) => {
+      onChangeAnswer(e.target.value);
+      setValidationError((prev) => (prev ? '' : prev));
+    },
+    [onChangeAnswer]
+  );
 
   return (
     <section
@@ -129,10 +140,7 @@ export const PracticeChallengeCard = memo(function PracticeChallengeCard({
             maxLength={1000}
             value={answer}
             disabled={isRunComplete || isSubmitting || !isTutorReady}
-            onChange={(e) => {
-              onChangeAnswer(e.target.value);
-              if (validationError) setValidationError('');
-            }}
+            onChange={handleTextareaChange}
             placeholder={
               isRunComplete
                 ? 'This run is complete. Click Start New Run in the tutor panel to try again.'

@@ -1,4 +1,11 @@
-import { memo, useState, useRef, useEffect, type FormEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   Bot,
@@ -11,19 +18,11 @@ import {
   ArrowRight,
   RefreshCw,
 } from 'lucide-react';
-import type {
-  TutorResponseType,
-  UnderstandingLabel,
-} from '../../services/tutorApi';
+import type { UnderstandingLabel } from '../../services/tutorApi';
 import { LIQUID_EASE } from '../../animations/variants';
+import { TutorMessageList, type TutorChatMessage } from './TutorMessageList';
 
-export interface TutorChatMessage {
-  id: string;
-  role: 'tutor' | 'learner';
-  type?: TutorResponseType;
-  message: string;
-  turn?: number;
-}
+export type { TutorChatMessage };
 
 interface AITutorPanelProps {
   runId: string | null;
@@ -42,15 +41,6 @@ interface AITutorPanelProps {
   onRetryStart: () => Promise<void>;
 }
 
-const TYPE_LABELS: Record<TutorResponseType, string> = {
-  welcome: 'Welcome',
-  hint: 'Progressive Hint',
-  clarification: 'Clarification',
-  summary: 'Evaluation Summary',
-  redirect: 'Focus Redirect',
-  solution: 'Worked Solution',
-};
-
 export const AITutorPanel = memo(function AITutorPanel({
   runId,
   messages,
@@ -68,18 +58,13 @@ export const AITutorPanel = memo(function AITutorPanel({
   onRetryStart,
 }: AITutorPanelProps) {
   const [draftMessage, setDraftMessage] = useState('');
-  const chatScrollRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [messages, isSending, understanding]);
+  const isRequestInFlight = isStarting || isSending;
+  const inputDisabled = !runId || isComplete || isRequestInFlight;
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!runId || isComplete || isSending || isStarting) return;
+  const submitDraft = useCallback(async () => {
+    if (inputDisabled) return;
 
     const toSend = draftMessage.trim();
     if (!toSend) {
@@ -89,14 +74,44 @@ export const AITutorPanel = memo(function AITutorPanel({
 
     setDraftMessage('');
     await onSendMessage(toSend);
-  }
+  }, [draftMessage, inputDisabled, onSendMessage]);
 
-  async function handleResetClick() {
+  const handleSubmit = useCallback(
+    async (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      await submitDraft();
+    },
+    [submitDraft]
+  );
+
+  const handleInputKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter' && (inputDisabled || !draftMessage.trim())) {
+        e.preventDefault();
+      }
+    },
+    [draftMessage, inputDisabled]
+  );
+
+  const handleDraftChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    setDraftMessage(e.target.value);
+  }, []);
+
+  const handleShowSolutionClick = useCallback(async () => {
+    if (inputDisabled) return;
+    await onShowSolution();
+  }, [inputDisabled, onShowSolution]);
+
+  const handleResetClick = useCallback(async () => {
+    if (isRequestInFlight) return;
     setDraftMessage('');
     await onStartNewRun();
-  }
+  }, [isRequestInFlight, onStartNewRun]);
 
-  const inputDisabled = !runId || isComplete || isSending || isStarting;
+  const handleRetryClick = useCallback(async () => {
+    if (isRequestInFlight) return;
+    await onRetryStart();
+  }, [isRequestInFlight, onRetryStart]);
 
   return (
     <aside
@@ -144,67 +159,13 @@ export const AITutorPanel = memo(function AITutorPanel({
         </div>
       </div>
 
-      {/* Chat Message Bubbles */}
-      <div
-        ref={chatScrollRef}
-        role="log"
-        aria-label="AI tutor conversation"
-        aria-live="polite"
-        className="py-4 space-y-3.5 min-h-[240px] max-h-[380px] overflow-y-auto pr-1 flex flex-col justify-start"
-      >
-        {isStarting && messages.length === 0 && (
-          <div className="flex items-center gap-2 text-[13.5px] text-[#534B6D] py-4">
-            <Loader2 className="h-4 w-4 animate-spin text-[#4F46E5]" aria-hidden="true" />
-            <span>Starting tutor session...</span>
-          </div>
-        )}
-
-        {messages.map((item) => {
-          if (item.role === 'learner') {
-            return (
-              <motion.div
-                key={item.id}
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2, ease: LIQUID_EASE }}
-                className="flex justify-end"
-              >
-                <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-gradient-to-br from-[#4F46E5] to-[#3B82F6] px-4 py-3 text-[13.5px] leading-relaxed text-white shadow-sm whitespace-pre-wrap break-words">
-                  {item.message || '(empty message)'}
-                </div>
-              </motion.div>
-            );
-          }
-
-          return (
-            <motion.div
-              key={item.id}
-              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: LIQUID_EASE }}
-              className="flex flex-col items-start max-w-[95%]"
-            >
-              {item.type && item.type !== 'welcome' && (
-                <span className="mb-1 text-[11px] font-semibold tracking-[0.02em] text-[#4338CA]">
-                  {TYPE_LABELS[item.type]}
-                </span>
-              )}
-              <div className="rounded-2xl rounded-tl-md border border-white/90 bg-white/85 px-4 py-3 text-[13.5px] leading-relaxed text-[#1A142D] shadow-xs whitespace-pre-wrap break-words">
-                {item.message}
-              </div>
-            </motion.div>
-          );
-        })}
-
-        {isSending && (
-          <div className="flex items-start max-w-[90%]">
-            <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-md border border-white/90 bg-white/80 px-4 py-3 text-[13px] font-medium text-[#534B6D]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F46E5]" aria-hidden="true" />
-              <span>Evaluating your reasoning...</span>
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Chat Message Bubbles (memoized to prevent re-renders while typing) */}
+      <TutorMessageList
+        messages={messages}
+        isStarting={isStarting}
+        isSending={isSending}
+        understanding={understanding}
+      />
 
       {/* Assessment & Next Step Summary when run is complete */}
       <AnimatePresence>
@@ -260,9 +221,9 @@ export const AITutorPanel = memo(function AITutorPanel({
                 {!runId && (
                   <button
                     type="button"
-                    onClick={onRetryStart}
-                    disabled={isStarting}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#4F46E5] hover:text-[#3730A3] cursor-pointer"
+                    onClick={handleRetryClick}
+                    disabled={isRequestInFlight}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#4F46E5] hover:text-[#3730A3] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Retry connection</span>
@@ -285,7 +246,8 @@ export const AITutorPanel = memo(function AITutorPanel({
             type="text"
             maxLength={1000}
             value={draftMessage}
-            onChange={(e) => setDraftMessage(e.target.value)}
+            onChange={handleDraftChange}
+            onKeyDown={handleInputKeyDown}
             disabled={inputDisabled}
             placeholder={
               isComplete
@@ -320,8 +282,8 @@ export const AITutorPanel = memo(function AITutorPanel({
       <div className="mt-4 pt-4 border-t border-[#1A142D]/8 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={onShowSolution}
-          disabled={!runId || isComplete || isSending || isStarting}
+          onClick={handleShowSolutionClick}
+          disabled={inputDisabled}
           className="lm-glass-button inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl px-3.5 py-2 text-[13.5px] font-semibold text-[#1A142D] cursor-pointer whitespace-nowrap disabled:opacity-55 disabled:cursor-not-allowed"
         >
           <Eye className="h-4 w-4 text-[#4F46E5]" strokeWidth={1.9} aria-hidden="true" />
@@ -331,7 +293,7 @@ export const AITutorPanel = memo(function AITutorPanel({
         <button
           type="button"
           onClick={handleResetClick}
-          disabled={isStarting || isSending}
+          disabled={isRequestInFlight}
           className="lm-glass-button inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl px-3.5 py-2 text-[13.5px] font-semibold text-[#1A142D] cursor-pointer whitespace-nowrap disabled:opacity-55 disabled:cursor-not-allowed"
         >
           <RotateCcw className="h-4 w-4 text-[#0284C7]" strokeWidth={1.9} aria-hidden="true" />

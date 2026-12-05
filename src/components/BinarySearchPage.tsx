@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft } from 'lucide-react';
 import { LearnMateLogo } from './LearnMateLogo';
@@ -48,8 +48,11 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
 
   const shouldReduceMotion = useReducedMotion();
   const { recordSessionCompleted } = useAuth();
+  const inFlightRef = useRef(false);
 
   const initRun = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setIsStarting(true);
     setTutorError(null);
     try {
@@ -78,6 +81,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           : 'Unable to start the AI tutor session.'
       );
     } finally {
+      inFlightRef.current = false;
       setIsStarting(false);
     }
   }, []);
@@ -88,8 +92,11 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
 
   const handleSendMessage = useCallback(
     async (messageText: string): Promise<boolean> => {
-      if (!runId || isComplete || isSending) return false;
+      if (!runId || isComplete || isSending || isStarting || inFlightRef.current) {
+        return false;
+      }
 
+      inFlightRef.current = true;
       setTutorError(null);
       const optimisticLearnerId = `learner-${Date.now()}`;
       setMessages((prev) => [
@@ -141,10 +148,11 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
         );
         return false;
       } finally {
+        inFlightRef.current = false;
         setIsSending(false);
       }
     },
-    [runId, isComplete, isSending, recordSessionCompleted]
+    [runId, isComplete, isSending, isStarting, recordSessionCompleted]
   );
 
   const handlePracticeSubmit = useCallback(
@@ -156,8 +164,9 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
   );
 
   const handleShowSolution = useCallback(async () => {
-    if (!runId || isComplete || isSending) return;
+    if (!runId || isComplete || isSending || isStarting || inFlightRef.current) return;
 
+    inFlightRef.current = true;
     setTutorError(null);
     setIsSending(true);
     try {
@@ -195,11 +204,15 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           : 'Failed to retrieve the worked solution.'
       );
     } finally {
+      inFlightRef.current = false;
       setIsSending(false);
     }
-  }, [runId, isComplete, isSending, recordSessionCompleted]);
+  }, [runId, isComplete, isSending, isStarting, recordSessionCompleted]);
 
   const handleStartNewRun = useCallback(async () => {
+    if (isSending || inFlightRef.current) return;
+
+    inFlightRef.current = true;
     setSelectedIndex(null);
     setPracticeAnswer('');
     setHasSubmittedChallenge(false);
@@ -230,9 +243,18 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           : 'Failed to reset the tutor run.'
       );
     } finally {
+      inFlightRef.current = false;
       setIsStarting(false);
     }
-  }, [runId]);
+  }, [isSending, runId]);
+
+  const handleSelectIndex = useCallback((idx: number) => {
+    setSelectedIndex(idx);
+  }, []);
+
+  const handleNavigateHome = useCallback(() => {
+    onNavigateDashboard('home');
+  }, [onNavigateDashboard]);
 
   const handleChangeAnswer = useCallback((value: string) => {
     setPracticeAnswer(value);
@@ -269,7 +291,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
-            onClick={() => onNavigateDashboard('home')}
+            onClick={handleNavigateHome}
             className="text-left rounded-xl cursor-pointer shrink-0"
             aria-label="LearnMate AI Dashboard"
           >
@@ -309,7 +331,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           <div className="flex items-center shrink-0">
             <motion.button
               type="button"
-              onClick={() => onNavigateDashboard('home')}
+              onClick={handleNavigateHome}
               whileHover={shouldReduceMotion ? undefined : { scale: 1.02 }}
               whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 420, damping: 28 }}
@@ -382,7 +404,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
 
               <InteractiveArrayVisualizer
                 selectedIndex={selectedIndex}
-                onSelectIndex={setSelectedIndex}
+                onSelectIndex={handleSelectIndex}
               />
 
               <PracticeChallengeCard

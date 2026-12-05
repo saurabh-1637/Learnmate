@@ -3,6 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { validateConfig } from '../config.js';
+import {
+  MAX_MOCK_RUNS,
+  RUN_CLEANUP_INTERVAL_MS,
+  RUN_TTL_MS,
+} from '../constants.js';
 
 const { Pool } = pg;
 
@@ -44,13 +49,41 @@ export function resetPoolForTesting() {
 
 function createMockPool() {
   // MOCKED — in-memory store for runs and run_events when DATABASE_URL is not configured
-  const MAX_MOCK_RUNS = 1000;
   const runs = new Map();
   const runEvents = [];
   const runEventsByRunId = new Map();
   const rowLocks = new Map();
 
+  function cleanupExpiredMockRuns(now = Date.now()) {
+    let removedAny = false;
+    for (const [id, row] of runs.entries()) {
+      const lastAccessed = row.last_accessed_at ?? row.created_at?.getTime?.() ?? now;
+      if (now - lastAccessed > RUN_TTL_MS) {
+        runs.delete(id);
+        runEventsByRunId.delete(id);
+        rowLocks.delete(id);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      let writeIdx = 0;
+      for (let i = 0; i < runEvents.length; i += 1) {
+        if (runs.has(runEvents[i].run_id)) {
+          runEvents[writeIdx] = runEvents[i];
+          writeIdx += 1;
+        }
+      }
+      runEvents.length = writeIdx;
+    }
+  }
+
+  const cleanupTimer = setInterval(() => cleanupExpiredMockRuns(), RUN_CLEANUP_INTERVAL_MS);
+  if (typeof cleanupTimer.unref === 'function') {
+    cleanupTimer.unref();
+  }
+
   function evictOldestCompletedRunsIfNeeded() {
+    cleanupExpiredMockRuns();
     if (runs.size <= MAX_MOCK_RUNS) return;
     for (const [id, row] of runs.entries()) {
       if (row.status === 'completed') {
@@ -104,6 +137,7 @@ function createMockPool() {
       evictOldestCompletedRunsIfNeeded();
       const id = params[0];
       const owner_uid = params.length > 1 ? params[1] : null;
+      const now = Date.now();
       runs.set(id, {
         id,
         owner_uid,
@@ -112,8 +146,9 @@ function createMockPool() {
         hints_used: 0,
         clarification_used: false,
         understanding_level: null,
-        created_at: new Date(),
+        created_at: new Date(now),
         completed_at: null,
+        last_accessed_at: now,
       });
       return { rows: [] };
     }
@@ -165,7 +200,15 @@ function createMockPool() {
     if (upper.startsWith('SELECT') && upper.includes('FROM RUNS WHERE ID = $1')) {
       const [id] = params;
       const row = runs.get(id);
-      return { rows: row ? [{ ...row }] : [] };
+      if (!row) return { rows: [] };
+      const now = Date.now();
+      if (now - (row.last_accessed_at ?? now) > RUN_TTL_MS) {
+        runs.delete(id);
+        runEventsByRunId.delete(id);
+        return { rows: [] };
+      }
+      row.last_accessed_at = now;
+      return { rows: [{ ...row }] };
     }
 
     if (upper.startsWith('SELECT') && upper.includes('FROM RUN_EVENTS WHERE RUN_ID = $1')) {
@@ -208,6 +251,7 @@ function createMockPool() {
         updated.hints_used = params[2];
       }
 
+      updated.last_accessed_at = Date.now();
       runs.set(id, updated);
       return { rows: [] };
     }
@@ -284,7 +328,9 @@ function createMockPool() {
         },
       };
     },
-    async end() {},
+    async end() {
+      clearInterval(cleanupTimer);
+    },
   };
 }
 

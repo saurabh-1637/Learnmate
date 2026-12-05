@@ -5,7 +5,8 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { logStartupConfigStatus } from './src/config.js';
-import { createTutorRouter } from './src/routes.js';
+import { DEFAULT_SERVER_PORT } from './src/constants.js';
+import { createTutorRouter, errorHandler } from './src/routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,16 +55,9 @@ app.use(
 
 app.use('/api', createTutorRouter());
 
-app.use((err, _req, res, _next) => {
-  if (err?.message === 'Origin not allowed by CORS') {
-    return res.status(403).json({ error: 'CORS origin denied.' });
-  }
-  console.error('Unhandled backend server error:', err?.message || 'Unknown error');
-  return res.status(500).json({
-    error: 'An unexpected server error occurred.',
-  });
-});
+app.use(errorHandler);
 
-app.listen(config.port, '0.0.0.0', () => {
-  console.log(`LearnMate AI Tutor backend running on http://0.0.0.0:${config.port}`);
+const listenPort = config.port || DEFAULT_SERVER_PORT;
+app.listen(listenPort, '0.0.0.0', () => {
+  console.log(`LearnMate AI Tutor backend running on http://0.0.0.0:${listenPort}`);
 });

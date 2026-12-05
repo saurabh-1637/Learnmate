@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { DEFAULT_RATE_LIMIT_MAX, DEFAULT_SERVER_PORT } from './constants.js';
 
 const EnvSchema = z.object({
-  PORT: z.coerce.number().int().min(1).max(65535).default(5001),
+  PORT: z.coerce.number().int().min(1).max(65535).default(DEFAULT_SERVER_PORT),
   FRONTEND_URL: z.string().trim().default('http://localhost:5173'),
   APP_URL: z.string().trim().optional(),
   DATABASE_URL: z.string().trim().optional(),
   DB_SSL: z.enum(['true', 'false']).optional(),
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_MODEL: z.string().trim().optional(),
-  RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(30),
+  RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(DEFAULT_RATE_LIMIT_MAX),
 });
 
 function parseAllowedOrigins(frontendUrlRaw, appUrlRaw) {

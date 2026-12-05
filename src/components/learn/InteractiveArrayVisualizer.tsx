@@ -1,4 +1,4 @@
-import { memo, useRef, type KeyboardEvent } from 'react';
+import { memo, useCallback, useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Crosshair } from 'lucide-react';
 import { LIQUID_EASE } from '../../animations/variants';
@@ -24,23 +24,26 @@ export const InteractiveArrayVisualizer = memo(function InteractiveArrayVisualiz
   const selectedValue =
     selectedIndex !== null ? BINARY_SEARCH_ARRAY[selectedIndex] : null;
 
-  function handleCardKeyDown(idx: number, e: KeyboardEvent<HTMLButtonElement>) {
-    let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight') {
-      nextIdx = (idx + 1) % BINARY_SEARCH_ARRAY.length;
-    } else if (e.key === 'ArrowLeft') {
-      nextIdx = (idx - 1 + BINARY_SEARCH_ARRAY.length) % BINARY_SEARCH_ARRAY.length;
-    } else if (e.key === 'Home') {
-      nextIdx = 0;
-    } else if (e.key === 'End') {
-      nextIdx = BINARY_SEARCH_ARRAY.length - 1;
-    }
-    if (nextIdx !== null) {
-      e.preventDefault();
-      onSelectIndex(nextIdx);
-      cardRefs.current[nextIdx]?.focus();
-    }
-  }
+  const handleCardKeyDown = useCallback(
+    (idx: number, e: KeyboardEvent<HTMLButtonElement>) => {
+      let nextIdx: number | null = null;
+      if (e.key === 'ArrowRight') {
+        nextIdx = (idx + 1) % BINARY_SEARCH_ARRAY.length;
+      } else if (e.key === 'ArrowLeft') {
+        nextIdx = (idx - 1 + BINARY_SEARCH_ARRAY.length) % BINARY_SEARCH_ARRAY.length;
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = BINARY_SEARCH_ARRAY.length - 1;
+      }
+      if (nextIdx !== null) {
+        e.preventDefault();
+        onSelectIndex(nextIdx);
+        cardRefs.current[nextIdx]?.focus();
+      }
+    },
+    [onSelectIndex]
+  );
 
   return (
     <section

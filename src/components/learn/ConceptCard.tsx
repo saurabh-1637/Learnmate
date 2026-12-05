@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { BookOpen } from 'lucide-react';
 
 const ALGORITHM_STEPS = [
@@ -8,7 +9,7 @@ const ALGORITHM_STEPS = [
   'Repeat until the target is found or the search space becomes empty.',
 ];
 
-export function ConceptCard() {
+export const ConceptCard = memo(function ConceptCard() {
   return (
     <section
       aria-labelledby="concept-card-heading"
@@ -66,4 +67,4 @@ export function ConceptCard() {
       </div>
     </section>
   );
-}
+});

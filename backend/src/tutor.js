@@ -2,18 +2,29 @@ import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { validateConfig } from './config.js';
 import {
+  CHALLENGE_ARRAY,
+  CHALLENGE_TARGET,
+  GEMINI_REQUEST_TIMEOUT_MS,
+  MAX_CLARIFICATIONS,
+  MAX_HINTS,
+  MAX_MESSAGE_LENGTH,
+  MAX_TURNS,
+  WELCOME_MESSAGE,
+} from './constants.js';
+import {
   withTransaction,
   checkDatabaseHealth,
   DatabaseUnavailableError,
 } from './db/pool.js';
 
-export const CHALLENGE_ARRAY = [3, 8, 12, 17, 23, 31, 38, 42, 56];
-export const CHALLENGE_TARGET = 31;
-export const MAX_TURNS = 3;
-export const MAX_HINTS = 2;
-
-export const WELCOME_MESSAGE =
-  "Hi! I'm your learning tutor. Try solving the problem step by step. I'll guide you instead of simply giving you the answer.";
+export {
+  CHALLENGE_ARRAY,
+  CHALLENGE_TARGET,
+  MAX_CLARIFICATIONS,
+  MAX_HINTS,
+  MAX_TURNS,
+  WELCOME_MESSAGE,
+};
 
 export class TutorConfigError extends Error {
   constructor(message) {
@@ -47,7 +58,7 @@ function getConfiguredGeminiClient() {
   const ai = new GoogleGenAI({
     apiKey: cfg.geminiApiKey,
     httpOptions: {
-      timeout: 25000,
+      timeout: GEMINI_REQUEST_TIMEOUT_MS,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -485,7 +496,7 @@ export async function processLearnerMessage(
     }
 
     const inputString = typeof rawInput === 'string' ? rawInput : '';
-    const trimmed = inputString.slice(0, 1000).trim();
+    const trimmed = inputString.slice(0, MAX_MESSAGE_LENGTH).trim();
     const nextTurn = run.turns_used + 1;
 
     // 1. Empty message: consumes 1 turn, never counts as a hint
@@ -584,7 +595,8 @@ export async function processLearnerMessage(
       [run.id]
     );
 
-    const clarificationAllowed = nextTurn === 1 && !run.clarification_used;
+    const clarificationAllowed =
+      MAX_CLARIFICATIONS > 0 && nextTurn === 1 && !run.clarification_used;
     const nextHintNumber = Math.min(MAX_HINTS, run.hints_used + 1);
 
     const turnDirective =
