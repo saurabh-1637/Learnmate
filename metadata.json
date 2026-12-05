@@ -1,0 +1,6 @@
+{
+  "name": "LearnMate AI",
+  "description": "A futuristic VisionOS-inspired liquid glass student login and onboarding experience for LearnMate AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
