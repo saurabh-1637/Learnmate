@@ -37,7 +37,7 @@ export interface AuthApiResponse {
 }
 
 const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
-const REQUEST_TIMEOUT_MS = 25000;
+const REQUEST_TIMEOUT_MS = 35000;
 
 let authTokenProvider: (() => Promise<string | null>) | null = null;
 

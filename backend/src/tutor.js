@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { validateConfig } from './config.js';
 import {
   withTransaction,
@@ -47,7 +47,7 @@ function getConfiguredGeminiClient() {
   const ai = new GoogleGenAI({
     apiKey: cfg.geminiApiKey,
     httpOptions: {
-      timeout: 20000,
+      timeout: 25000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -183,22 +183,56 @@ const RESPONSE_SCHEMA = {
   required: ['classification', 'message', 'nextStep'],
 };
 
+function isTransientGeminiError(err) {
+  const status = Number(err?.status || err?.statusCode || 0);
+  const name = String(err?.name || '');
+  const msg = String(err?.message || '');
+  if (status === 503 || status === 504 || status === 500) return true;
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  return /ETIMEDOUT|ECONNRESET|ENOTFOUND|fetch failed|network/i.test(msg);
+}
+
 async function callGeminiStructured({ promptContents }) {
   const { ai, model } = getConfiguredGeminiClient();
 
-  try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: promptContents,
-      config: {
-        systemInstruction: buildSystemInstruction(),
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-        abortSignal: AbortSignal.timeout(20000),
-      },
-    });
+  const requestConfig = {
+    systemInstruction: buildSystemInstruction(),
+    responseMimeType: 'application/json',
+    responseSchema: RESPONSE_SCHEMA,
+  };
 
-    const rawText = (response.text || '').trim();
+  if (model.startsWith('gemini-3') || model.startsWith('gemini-4')) {
+    requestConfig.thinkingConfig = {
+      thinkingLevel: ThinkingLevel.LOW,
+    };
+  }
+
+  try {
+    let response;
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: promptContents,
+          config: requestConfig,
+        });
+        lastError = null;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (attempt === 0 && isTransientGeminiError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (lastError) {
+      throw lastError;
+    }
+
+    const rawText = (response?.text || '').trim();
     if (!rawText) {
       throw new TutorApiError('AI tutor returned an empty response.', 502);
     }
@@ -241,13 +275,41 @@ async function callGeminiStructured({ promptContents }) {
     }
 
     const upstreamStatus = Number(err?.status || err?.statusCode || 0);
-    const mappedStatus =
-      upstreamStatus === 429 || upstreamStatus === 503 || upstreamStatus === 504 ? 503 : 502;
-    const sanitizedLog = String(err?.message || 'Unknown error').replace(
-      /([?&]key=)[^&\s]+/gi,
-      '$1[REDACTED]'
-    );
-    console.error('Gemini API request failed:', sanitizedLog);
+    const rawMessage = String(err?.message || 'Unknown error');
+    const sanitizedLog = rawMessage.replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+    console.error(`Gemini API request failed (status=${upstreamStatus || 'n/a'}, model=${model}):`, sanitizedLog);
+
+    if (
+      upstreamStatus === 403 ||
+      (upstreamStatus === 400 && /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(rawMessage))
+    ) {
+      throw new TutorConfigError(
+        'AI tutor API key is missing or invalid. Please check GEMINI_API_KEY in Settings > Secrets.'
+      );
+    }
+
+    if (upstreamStatus === 404 || /NOT_FOUND/i.test(rawMessage)) {
+      throw new TutorApiError(
+        'The configured Gemini model could not be found. Set GEMINI_MODEL to gemini-4-hydrogen.',
+        502
+      );
+    }
+
+    if (upstreamStatus === 429 || /RESOURCE_EXHAUSTED/i.test(rawMessage)) {
+      throw new TutorApiError(
+        'AI tutor quota or rate limit exceeded. Please wait a moment and try again.',
+        503
+      );
+    }
+
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError' || upstreamStatus === 504) {
+      throw new TutorApiError(
+        'AI tutor request timed out. Please try again in a moment.',
+        504
+      );
+    }
+
+    const mappedStatus = upstreamStatus === 503 ? 503 : 502;
     throw new TutorApiError(
       'AI tutor service is temporarily unavailable. Please try again in a moment.',
       mappedStatus

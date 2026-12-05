@@ -169,7 +169,11 @@ function formatGoogleAuthError(err: unknown): string {
     return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
   }
   if (code === 'auth/unauthorized-domain') {
-    return 'This preview domain is not authorized in Firebase Authentication settings yet.';
+    const currentHost =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'this domain';
+    return `Domain "${currentHost}" is not authorized in Firebase Authentication yet. Add "${currentHost}" in Firebase Console -> Authentication -> Settings -> Authorized domains, or sign in with your student email and password.`;
   }
   if (code === 'auth/network-request-failed') {
     return 'Network connection error while contacting Google Sign-In. Please check your connection and retry.';

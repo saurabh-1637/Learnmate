@@ -51,6 +51,26 @@ function isPlaceholderModel(model) {
   return model === 'your_supported_model_name';
 }
 
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-pro',
+  'gemini-2.0-flash-thinking',
+]);
+
+function resolveGeminiModel(rawModel) {
+  const trimmed = String(rawModel || '').trim();
+  if (!trimmed || isPlaceholderModel(trimmed)) {
+    return trimmed ? '' : 'gemini-4-hydrogen';
+  }
+  if (DEPRECATED_GEMINI_MODELS.has(trimmed.toLowerCase())) {
+    return 'gemini-4-hydrogen';
+  }
+  return trimmed;
+}
+
 export function validateConfig(rawEnv = process.env) {
   const parsed = EnvSchema.safeParse(rawEnv);
   if (!parsed.success) {
@@ -63,6 +83,7 @@ export function validateConfig(rawEnv = process.env) {
   const dbConfigured = !isPlaceholderDatabaseUrl(data.DATABASE_URL);
   const apiKeyConfigured = !isPlaceholderApiKey(data.GEMINI_API_KEY);
   const modelValid = !isPlaceholderModel(data.GEMINI_MODEL || '');
+  const resolvedModel = resolveGeminiModel(data.GEMINI_MODEL);
 
   return {
     port: data.PORT,
@@ -72,13 +93,12 @@ export function validateConfig(rawEnv = process.env) {
     databaseUrl: dbConfigured ? data.DATABASE_URL : '',
     dbSsl: data.DB_SSL,
     geminiApiKey: apiKeyConfigured ? data.GEMINI_API_KEY : '',
-    geminiModel:
-      modelValid && data.GEMINI_MODEL ? data.GEMINI_MODEL : modelValid ? 'gemini-4-hydrogen' : '',
+    geminiModel: modelValid ? resolvedModel : '',
     rateLimitMax: data.RATE_LIMIT_MAX,
     status: {
       dbConfigured,
       apiKeyConfigured,
-      modelConfigured: Boolean(modelValid && data.GEMINI_MODEL),
+      modelConfigured: Boolean(modelValid && resolvedModel),
     },
   };
 }
@@ -102,6 +122,13 @@ export function logStartupConfigStatus() {
     if (process.env.GEMINI_MODEL === 'your_supported_model_name') {
       console.warn(
         '[startup] GEMINI_MODEL is set to placeholder value. Set a supported Gemini model name.'
+      );
+    } else if (
+      process.env.GEMINI_MODEL &&
+      DEPRECATED_GEMINI_MODELS.has(process.env.GEMINI_MODEL.trim().toLowerCase())
+    ) {
+      console.warn(
+        `[startup] GEMINI_MODEL="${process.env.GEMINI_MODEL}" is deprecated. Falling back to gemini-4-hydrogen.`
       );
     }
     if (

@@ -292,7 +292,7 @@ export async function verifyBearerToken(token) {
   }
 
   try {
-    const decoded = await adminAuth.verifyIdToken(token, true);
+    const decoded = await adminAuth.verifyIdToken(token);
     if (!decoded || !decoded.uid) {
       return null;
     }

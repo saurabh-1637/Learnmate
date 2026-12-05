@@ -81,7 +81,12 @@ export const AITutorPanel = memo(function AITutorPanel({
     e.preventDefault();
     if (!runId || isComplete || isSending || isStarting) return;
 
-    const toSend = draftMessage;
+    const toSend = draftMessage.trim();
+    if (!toSend) {
+      document.getElementById('tutor-chat-input')?.focus();
+      return;
+    }
+
     setDraftMessage('');
     await onSendMessage(toSend);
   }
@@ -293,7 +298,7 @@ export const AITutorPanel = memo(function AITutorPanel({
           />
           <button
             type="submit"
-            disabled={inputDisabled}
+            disabled={inputDisabled || !draftMessage.trim()}
             aria-label="Send message to AI tutor"
             className="lm-learn-cta flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
           >
