@@ -111,6 +111,51 @@ function NoticeBanner({ notice }: { notice: PendingNotice | null }) {
   );
 }
 
+function GoogleSignInButton({
+  isLoading,
+  disabled,
+  shouldReduceMotion,
+  onClick,
+}: {
+  isLoading: boolean;
+  disabled: boolean;
+  shouldReduceMotion: boolean | null;
+  onClick: () => void;
+}) {
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
+      whileTap={shouldReduceMotion ? undefined : { scale: 0.988 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+      className="lm-glass-button flex w-full min-h-[50px] items-center justify-center gap-3 rounded-2xl px-5 py-3 text-[14.5px] font-semibold cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed whitespace-nowrap"
+    >
+      {isLoading ? (
+        <>
+          <Loader2 className="h-[18px] w-[18px] animate-spin text-[#7C3AED]" aria-hidden="true" />
+          <span>Connecting...</span>
+        </>
+      ) : (
+        <>
+          <GoogleGlyph />
+          <span>Continue with Google</span>
+        </>
+      )}
+    </motion.button>
+  );
+}
+
+function focusFirstInvalidInput(fieldIds: Array<[string | undefined, string]>) {
+  for (const [err, elementId] of fieldIds) {
+    if (err) {
+      document.getElementById(elementId)?.focus();
+      return;
+    }
+  }
+}
+
 function formatGoogleAuthError(err: unknown): string {
   const code =
     err && typeof err === 'object' && 'code' in err
@@ -187,6 +232,10 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      focusFirstInvalidInput([
+        [validationErrors.email, 'login-email'],
+        [validationErrors.password, 'login-password'],
+      ]);
       return;
     }
 
@@ -226,6 +275,12 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      focusFirstInvalidInput([
+        [validationErrors.fullName, 'signup-name'],
+        [validationErrors.email, 'signup-email'],
+        [validationErrors.password, 'signup-password'],
+        [validationErrors.confirmPassword, 'signup-confirm-password'],
+      ]);
       return;
     }
 
@@ -255,7 +310,7 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
     }
   }
 
-  async function handleForgotSubmit(e: FormEvent<HTMLFormElement>) {
+  function handleForgotSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (isSubmitting) return;
 
@@ -263,13 +318,11 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
     const emailError = validateEmail(resetEmail);
     if (emailError) {
       setErrors({ email: emailError });
+      focusFirstInvalidInput([[emailError, 'reset-email']]);
       return;
     }
 
     setErrors({});
-    setIsSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    setIsSubmitting(false);
     setNotice({
       variant: 'info',
       title: 'Recovery guidance',
@@ -415,32 +468,16 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
           {/* Subtle glass divider */}
           <div className="my-5 flex items-center gap-3.5" aria-hidden="true">
             <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
-            <span className="text-xs font-medium text-[#6A6186]">or</span>
+            <span className="text-xs font-medium text-[#534B6D]">or</span>
             <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
           </div>
 
-          {/* Google Sign-In UI button */}
-          <motion.button
-            type="button"
-            onClick={handleGoogleSignIn}
+          <GoogleSignInButton
+            isLoading={isGoogleLoading}
             disabled={isSubmitting || isGoogleLoading}
-            whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
-            whileTap={shouldReduceMotion ? undefined : { scale: 0.988 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            className="lm-glass-button flex w-full min-h-[50px] items-center justify-center gap-3 rounded-2xl px-5 py-3 text-[14.5px] font-semibold cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            {isGoogleLoading ? (
-              <>
-                <Loader2 className="h-[18px] w-[18px] animate-spin text-[#7C3AED]" aria-hidden="true" />
-                <span>Connecting...</span>
-              </>
-            ) : (
-              <>
-                <GoogleGlyph />
-                <span>Continue with Google</span>
-              </>
-            )}
-          </motion.button>
+            shouldReduceMotion={shouldReduceMotion}
+            onClick={handleGoogleSignIn}
+          />
 
           {/* Switch to Signup */}
           <div className="mt-6 text-center text-[14px] text-[#534B6D]">
@@ -520,7 +557,7 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
                 clearFieldError('password');
               }}
               error={errors.password}
-              hint="Minimum 8 characters"
+              hint="Minimum 8 characters with letters and numbers"
               icon={<Lock className="h-[18px] w-[18px]" strokeWidth={1.8} />}
             />
 
@@ -567,31 +604,16 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
 
           <div className="my-4 flex items-center gap-3.5" aria-hidden="true">
             <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
-            <span className="text-xs font-medium text-[#6A6186]">or</span>
+            <span className="text-xs font-medium text-[#534B6D]">or</span>
             <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
           </div>
 
-          <motion.button
-            type="button"
-            onClick={handleGoogleSignIn}
+          <GoogleSignInButton
+            isLoading={isGoogleLoading}
             disabled={isSubmitting || isGoogleLoading}
-            whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
-            whileTap={shouldReduceMotion ? undefined : { scale: 0.988 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            className="lm-glass-button flex w-full min-h-[50px] items-center justify-center gap-3 rounded-2xl px-5 py-3 text-[14.5px] font-semibold cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            {isGoogleLoading ? (
-              <>
-                <Loader2 className="h-[18px] w-[18px] animate-spin text-[#7C3AED]" aria-hidden="true" />
-                <span>Connecting...</span>
-              </>
-            ) : (
-              <>
-                <GoogleGlyph />
-                <span>Continue with Google</span>
-              </>
-            )}
-          </motion.button>
+            shouldReduceMotion={shouldReduceMotion}
+            onClick={handleGoogleSignIn}
+          />
 
           <div className="mt-5 text-center text-[14px] text-[#534B6D]">
             <span>Already have an account? </span>

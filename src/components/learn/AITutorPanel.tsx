@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type FormEvent } from 'react';
+import { memo, useState, useRef, useEffect, type FormEvent } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   Bot,
@@ -51,7 +51,7 @@ const TYPE_LABELS: Record<TutorResponseType, string> = {
   solution: 'Worked Solution',
 };
 
-export function AITutorPanel({
+export const AITutorPanel = memo(function AITutorPanel({
   runId,
   messages,
   turn,
@@ -142,8 +142,10 @@ export function AITutorPanel({
       {/* Chat Message Bubbles */}
       <div
         ref={chatScrollRef}
-        className="py-4 space-y-3.5 min-h-[240px] max-h-[380px] overflow-y-auto pr-1 flex flex-col justify-start"
+        role="log"
+        aria-label="AI tutor conversation"
         aria-live="polite"
+        className="py-4 space-y-3.5 min-h-[240px] max-h-[380px] overflow-y-auto pr-1 flex flex-col justify-start"
       >
         {isStarting && messages.length === 0 && (
           <div className="flex items-center gap-2 text-[13.5px] text-[#534B6D] py-4">
@@ -178,7 +180,7 @@ export function AITutorPanel({
               className="flex flex-col items-start max-w-[95%]"
             >
               {item.type && item.type !== 'welcome' && (
-                <span className="mb-1 text-[11px] font-semibold tracking-[0.02em] text-[#4F46E5]">
+                <span className="mb-1 text-[11px] font-semibold tracking-[0.02em] text-[#4338CA]">
                   {TYPE_LABELS[item.type]}
                 </span>
               )}
@@ -287,7 +289,7 @@ export function AITutorPanel({
                   ? 'Waiting for tutor connection...'
                   : 'Explain your step-by-step reasoning...'
             }
-            className="lm-glass-input w-full min-h-[46px] rounded-2xl px-4 py-2.5 text-[14px] text-[#1A142D] placeholder:text-[#7E789C] disabled:opacity-65 disabled:cursor-not-allowed"
+            className="lm-glass-input w-full min-h-[46px] rounded-2xl px-4 py-2.5 text-[14px] text-[#1A142D] placeholder:text-[#5B527A] disabled:opacity-65 disabled:cursor-not-allowed"
           />
           <button
             type="submit"
@@ -333,4 +335,4 @@ export function AITutorPanel({
       </div>
     </aside>
   );
-}
+});

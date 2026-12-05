@@ -6,6 +6,7 @@ import {
   authenticatePasswordAccount,
   createAuthMiddleware,
   registerPasswordAccount,
+  revokeSessionToken,
 } from './auth.js';
 import {
   createRun,
@@ -18,49 +19,63 @@ import {
   DatabaseUnavailableError,
 } from './tutor.js';
 
-const MessageRequestSchema = z.object({
-  runId: z.string().uuid('Invalid runId format. Expected a valid UUID.'),
-  message: z
-    .string({ error: 'Message must be a string.' })
-    .max(1000, 'Message cannot exceed 1000 characters.'),
-});
+const MessageRequestSchema = z
+  .object({
+    runId: z.string().uuid('Invalid runId format. Expected a valid UUID.'),
+    message: z
+      .string({ error: 'Message must be a string.' })
+      .max(1000, 'Message cannot exceed 1000 characters.'),
+  })
+  .strict();
 
-const RunIdRequestSchema = z.object({
-  runId: z.string().uuid('Invalid runId format. Expected a valid UUID.'),
-});
+const RunIdRequestSchema = z
+  .object({
+    runId: z.string().uuid('Invalid runId format. Expected a valid UUID.'),
+  })
+  .strict();
 
-const ResetRequestSchema = z.object({
-  runId: z.string().uuid('Invalid runId format. Expected a valid UUID.').optional(),
-});
+const ResetRequestSchema = z
+  .object({
+    runId: z.string().uuid('Invalid runId format. Expected a valid UUID.').optional(),
+  })
+  .strict();
 
-const SignupSchema = z.object({
-  fullName: z
-    .string({ error: 'Full name is required.' })
-    .trim()
-    .min(2, 'Full name must be at least 2 characters.')
-    .max(100, 'Full name cannot exceed 100 characters.'),
-  email: z
-    .string({ error: 'Student email is required.' })
-    .trim()
-    .email('Please enter a valid student email address.')
-    .max(254, 'Email address is too long.'),
-  password: z
-    .string({ error: 'Password is required.' })
-    .min(8, 'Password must be at least 8 characters long.')
-    .max(128, 'Password cannot exceed 128 characters.'),
-});
+const SignupSchema = z
+  .object({
+    fullName: z
+      .string({ error: 'Full name is required.' })
+      .trim()
+      .min(2, 'Full name must be at least 2 characters.')
+      .max(100, 'Full name cannot exceed 100 characters.'),
+    email: z
+      .string({ error: 'Student email is required.' })
+      .trim()
+      .email('Please enter a valid student email address.')
+      .max(254, 'Email address is too long.'),
+    password: z
+      .string({ error: 'Password is required.' })
+      .min(8, 'Password must be at least 8 characters long.')
+      .max(128, 'Password cannot exceed 128 characters.')
+      .refine(
+        (val) => /[a-zA-Z]/.test(val) && /\d/.test(val),
+        'Password must include at least one letter and one number.'
+      ),
+  })
+  .strict();
 
-const LoginSchema = z.object({
-  email: z
-    .string({ error: 'Student email is required.' })
-    .trim()
-    .email('Please enter a valid student email address.')
-    .max(254, 'Email address is too long.'),
-  password: z
-    .string({ error: 'Password is required.' })
-    .min(1, 'Password is required.')
-    .max(128, 'Password cannot exceed 128 characters.'),
-});
+const LoginSchema = z
+  .object({
+    email: z
+      .string({ error: 'Student email is required.' })
+      .trim()
+      .email('Please enter a valid student email address.')
+      .max(254, 'Email address is too long.'),
+    password: z
+      .string({ error: 'Password is required.' })
+      .min(1, 'Password is required.')
+      .max(128, 'Password cannot exceed 128 characters.'),
+  })
+  .strict();
 
 export function createTutorRouter(options = {}) {
   const router = express.Router();
@@ -96,6 +111,12 @@ export function createTutorRouter(options = {}) {
     },
   });
 
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
   router.use(express.json({ limit: '32kb' }));
 
   // Handle malformed JSON bodies cleanly without leaking stack traces
@@ -119,36 +140,51 @@ export function createTutorRouter(options = {}) {
 
   router.use('/auth', authRateLimiter);
 
-  router.post('/auth/signup', (req, res) => {
-    const parsed = SignupSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid registration details.',
-      });
-    }
+  router.post('/auth/signup', async (req, res, next) => {
+    try {
+      const parsed = SignupSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid registration details.',
+        });
+      }
 
-    const result = registerPasswordAccount(parsed.data);
-    if ('error' in result) {
-      return res.status(result.status).json({ error: result.error });
-    }
+      const result = await registerPasswordAccount(parsed.data);
+      if ('error' in result) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-    return res.status(201).json(result);
+      return res.status(201).json(result);
+    } catch (err) {
+      return next(err);
+    }
   });
 
-  router.post('/auth/login', (req, res) => {
-    const parsed = LoginSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid login credentials.',
-      });
-    }
+  router.post('/auth/login', async (req, res, next) => {
+    try {
+      const parsed = LoginSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid login credentials.',
+        });
+      }
 
-    const result = authenticatePasswordAccount(parsed.data);
-    if ('error' in result) {
-      return res.status(result.status).json({ error: result.error });
-    }
+      const result = await authenticatePasswordAccount(parsed.data);
+      if ('error' in result) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-    return res.json(result);
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.post('/auth/logout', requireAuth, (req, res) => {
+    if (req.token && req.token.startsWith('lm_')) {
+      revokeSessionToken(req.token);
+    }
+    return res.json({ ok: true });
   });
 
   router.get('/auth/me', requireAuth, (req, res) => {

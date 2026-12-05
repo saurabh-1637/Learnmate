@@ -2,8 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth as getFirebaseAdminAuth } from 'firebase-admin/auth';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,6 +14,16 @@ const FIREBASE_CONFIG_PATH = path.resolve(__dirname, '../../firebase-applet-conf
 
 // Ephemeral fallback secret for server-issued password session tokens when AUTH_SESSION_SECRET is unset
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32);
+
+// Constant dummy hash used to equalize timing when an account email is not found
+const DUMMY_PASSWORD_HASH = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
+
+const MAX_PASSWORD_ACCOUNTS = 10000;
+const MAX_REVOKED_TOKENS = 5000;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_BEARER_TOKEN_LENGTH = 4096;
 
 function getSessionSecret() {
   const configured = process.env.AUTH_SESSION_SECRET;
@@ -46,36 +59,57 @@ function getConfiguredFirebaseAdminAuth() {
   }
 }
 
-// In-memory store for server-hashed student email/password accounts
+// Bounded in-memory stores for password accounts, failed login throttling, and revoked tokens
 const passwordAccounts = new Map();
+const failedLoginTracker = new Map();
+const revokedTokens = new Map();
 
-function hashPassword(password, existingSalt = null) {
-  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+function pruneRevokedTokens(now = Date.now()) {
+  for (const [jti, exp] of revokedTokens.entries()) {
+    if (exp <= now || revokedTokens.size > MAX_REVOKED_TOKENS) {
+      revokedTokens.delete(jti);
+    } else {
+      break;
+    }
+  }
 }
 
-function verifyPassword(password, storedHash) {
+function pruneFailedLogins(now = Date.now()) {
+  if (failedLoginTracker.size <= MAX_PASSWORD_ACCOUNTS) return;
+  for (const [email, entry] of failedLoginTracker.entries()) {
+    if (entry.lockedUntil <= now) {
+      failedLoginTracker.delete(email);
+    }
+    if (failedLoginTracker.size <= MAX_PASSWORD_ACCOUNTS) break;
+  }
+}
+
+async function hashPasswordAsync(password, existingSalt = null) {
+  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
+  const derivedBuf = await scryptAsync(password, salt, 64);
+  return `${salt}:${Buffer.from(derivedBuf).toString('hex')}`;
+}
+
+async function verifyPasswordAsync(password, storedHash) {
   const parts = String(storedHash || '').split(':');
   if (parts.length !== 2) return false;
   const [salt, originalHex] = parts;
   if (!salt || !originalHex) return false;
 
-  const candidateHex = crypto.scryptSync(password, salt, 64).toString('hex');
-  const a = Buffer.from(originalHex, 'hex');
-  const b = Buffer.from(candidateHex, 'hex');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  const candidateBuf = Buffer.from(await scryptAsync(password, salt, 64));
+  const originalBuf = Buffer.from(originalHex, 'hex');
+  if (originalBuf.length !== candidateBuf.length) return false;
+  return crypto.timingSafeEqual(originalBuf, candidateBuf);
 }
-
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function issueSessionToken(user) {
   const payload = {
+    jti: crypto.randomUUID(),
     uid: user.uid,
     email: user.email,
     name: user.displayName,
     provider: user.provider || 'password',
+    iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS,
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -87,7 +121,11 @@ export function issueSessionToken(user) {
 }
 
 export function verifySessionToken(token) {
-  if (typeof token !== 'string' || !token.startsWith('lm_')) {
+  if (
+    typeof token !== 'string' ||
+    token.length > MAX_BEARER_TOKEN_LENGTH ||
+    !token.startsWith('lm_')
+  ) {
     return null;
   }
   const body = token.slice(3);
@@ -96,7 +134,7 @@ export function verifySessionToken(token) {
 
   const encodedPayload = body.slice(0, dotIdx);
   const providedSig = body.slice(dotIdx + 1);
-  if (!encodedPayload || !providedSig) return null;
+  if (!encodedPayload || !providedSig || providedSig.includes('.')) return null;
 
   const expectedSig = crypto
     .createHmac('sha256', getSessionSecret())
@@ -111,13 +149,24 @@ export function verifySessionToken(token) {
 
   try {
     const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
-    if (!parsed || typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') {
+    if (
+      !parsed ||
+      typeof parsed.uid !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      typeof parsed.jti !== 'string'
+    ) {
       return null;
     }
-    if (Date.now() > parsed.exp) {
+    const now = Date.now();
+    if (now > parsed.exp) {
+      return null;
+    }
+    if (revokedTokens.has(parsed.jti)) {
       return null;
     }
     return {
+      jti: parsed.jti,
+      exp: parsed.exp,
       uid: parsed.uid,
       email: typeof parsed.email === 'string' ? parsed.email : '',
       displayName: typeof parsed.name === 'string' ? parsed.name : 'Student',
@@ -129,14 +178,27 @@ export function verifySessionToken(token) {
   }
 }
 
-export function registerPasswordAccount({ fullName, email, password }) {
+export function revokeSessionToken(token) {
+  const verified = verifySessionToken(token);
+  if (!verified || !verified.jti) return false;
+  pruneRevokedTokens();
+  revokedTokens.set(verified.jti, verified.exp);
+  return true;
+}
+
+export async function registerPasswordAccount({ fullName, email, password }) {
   const normalizedEmail = email.trim().toLowerCase();
   if (passwordAccounts.has(normalizedEmail)) {
     return { error: 'An account with this email already exists. Please sign in instead.', status: 409 };
   }
 
+  if (passwordAccounts.size >= MAX_PASSWORD_ACCOUNTS) {
+    const oldestKey = passwordAccounts.keys().next().value;
+    if (oldestKey) passwordAccounts.delete(oldestKey);
+  }
+
   const uid = `pwd_${crypto.randomUUID().replace(/-/g, '')}`;
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPasswordAsync(password);
   const account = {
     uid,
     email: normalizedEmail,
@@ -159,12 +221,38 @@ export function registerPasswordAccount({ fullName, email, password }) {
   };
 }
 
-export function authenticatePasswordAccount({ email, password }) {
+export async function authenticatePasswordAccount({ email, password }) {
   const normalizedEmail = email.trim().toLowerCase();
+  const now = Date.now();
+  const tracker = failedLoginTracker.get(normalizedEmail);
+
+  if (tracker && tracker.lockedUntil > now) {
+    return {
+      error: 'Too many failed sign-in attempts for this account. Please wait a few minutes and try again.',
+      status: 429,
+    };
+  }
+
   const account = passwordAccounts.get(normalizedEmail);
-  if (!account || !verifyPassword(password, account.passwordHash)) {
+  // Always execute scrypt verification to prevent timing-based email enumeration
+  const targetHash = account ? account.passwordHash : DUMMY_PASSWORD_HASH;
+  const passwordMatches = await verifyPasswordAsync(password, targetHash);
+
+  if (!account || !passwordMatches) {
+    pruneFailedLogins(now);
+    const prevCount =
+      tracker && tracker.lockedUntil > 0 && tracker.lockedUntil <= now
+        ? 0
+        : (tracker?.count || 0);
+    const nextCount = prevCount + 1;
+    failedLoginTracker.set(normalizedEmail, {
+      count: nextCount,
+      lockedUntil: nextCount >= MAX_FAILED_LOGIN_ATTEMPTS ? now + LOGIN_LOCKOUT_MS : 0,
+    });
     return { error: 'Invalid student email or password.', status: 401 };
   }
+
+  failedLoginTracker.delete(normalizedEmail);
 
   const user = {
     uid: account.uid,
@@ -180,13 +268,21 @@ export function authenticatePasswordAccount({ email, password }) {
 }
 
 export async function verifyBearerToken(token) {
-  if (!token || typeof token !== 'string') {
+  if (!token || typeof token !== 'string' || token.length > MAX_BEARER_TOKEN_LENGTH) {
     return null;
   }
 
   // 1. Check server-issued HMAC session token
   if (token.startsWith('lm_')) {
-    return verifySessionToken(token);
+    const parsed = verifySessionToken(token);
+    if (!parsed) return null;
+    return {
+      uid: parsed.uid,
+      email: parsed.email,
+      displayName: parsed.displayName,
+      provider: parsed.provider,
+      emailVerified: parsed.emailVerified,
+    };
   }
 
   // 2. Verify Firebase ID Token (Google Sign-In) using projectId-only Admin Auth
@@ -196,7 +292,7 @@ export async function verifyBearerToken(token) {
   }
 
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
+    const decoded = await adminAuth.verifyIdToken(token, true);
     if (!decoded || !decoded.uid) {
       return null;
     }
@@ -250,6 +346,7 @@ export function createAuthMiddleware(options = {}) {
       });
     }
 
+    req.token = token;
     req.user = verifiedUser;
     return next();
   };
@@ -257,4 +354,6 @@ export function createAuthMiddleware(options = {}) {
 
 export function clearPasswordAccountsForTesting() {
   passwordAccounts.clear();
+  failedLoginTracker.clear();
+  revokedTokens.clear();
 }

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type MouseEvent } from 'react';
+import { memo, useCallback, useRef, useState, type ReactNode, type MouseEvent } from 'react';
 import {
   motion,
   useMotionValue,
@@ -15,7 +15,7 @@ interface LiquidGlassCardProps {
   enableTilt?: boolean;
 }
 
-export function LiquidGlassCard({
+export const LiquidGlassCard = memo(function LiquidGlassCard({
   children,
   className = '',
   maxTilt = 4.5,
@@ -44,28 +44,37 @@ export function LiquidGlassCard({
 
   const tiltActive = enableTilt && !shouldReduceMotion;
 
-  function handleMouseMove(e: MouseEvent<HTMLDivElement>) {
-    if (!tiltActive || !cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-    mouseX.set(px);
-    mouseY.set(py);
-  }
+  const handleMouseEnter = useCallback(() => {
+    if (tiltActive) setIsHovered(true);
+  }, [tiltActive]);
 
-  function handleMouseLeave() {
+  const handleMouseMove = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      if (!tiltActive || !cardRef.current) return;
+      const rect = cardRef.current.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      mouseX.set(px);
+      mouseY.set(py);
+    },
+    [tiltActive, mouseX, mouseY]
+  );
+
+  const handleMouseLeave = useCallback(() => {
+    if (!tiltActive) return;
     setIsHovered(false);
     mouseX.set(0.5);
     mouseY.set(0.5);
-  }
+  }, [tiltActive, mouseX, mouseY]);
 
   return (
     <div style={{ perspective: 1200 }} className="w-full">
       <motion.div
         ref={cardRef}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
+        onMouseEnter={tiltActive ? handleMouseEnter : undefined}
+        onMouseMove={tiltActive ? handleMouseMove : undefined}
+        onMouseLeave={tiltActive ? handleMouseLeave : undefined}
         style={
           tiltActive
             ? {
@@ -92,4 +101,4 @@ export function LiquidGlassCard({
       </motion.div>
     </div>
   );
-}
+});

@@ -86,70 +86,76 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
     void initRun();
   }, [initRun]);
 
-  async function handleSendMessage(messageText: string): Promise<boolean> {
-    if (!runId || isComplete || isSending) return false;
+  const handleSendMessage = useCallback(
+    async (messageText: string): Promise<boolean> => {
+      if (!runId || isComplete || isSending) return false;
 
-    setTutorError(null);
-    const optimisticLearnerId = `learner-${Date.now()}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: optimisticLearnerId,
-        role: 'learner',
-        message: messageText,
-      },
-    ]);
-    setIsSending(true);
-
-    try {
-      const response = await sendTutorMessage(runId, messageText);
-      setTurn(response.turn);
-      setHintsUsed(response.hintsUsed);
-      setIsComplete(response.isComplete);
-      setUnderstanding(response.understanding);
-      setNextStep(response.nextStep);
+      setTutorError(null);
+      const optimisticLearnerId = `learner-${Date.now()}`;
       setMessages((prev) => [
         ...prev,
         {
-          id: `tutor-${response.turn}-${Date.now()}`,
-          role: 'tutor',
-          type: response.type,
-          message: response.message,
-          turn: response.turn,
+          id: optimisticLearnerId,
+          role: 'learner',
+          message: messageText,
         },
       ]);
-      if (response.isComplete && response.understanding) {
-        void recordSessionCompleted({
-          sessionId: runId,
-          turnsUsed: response.turn,
-          hintsUsed: response.hintsUsed,
-          understandingLevel: response.understanding,
-        });
-      }
-      return true;
-    } catch (err) {
-      // Roll back optimistic learner message if the request failed before consuming a turn
-      setMessages((prev) => prev.filter((item) => item.id !== optimisticLearnerId));
-      if (err instanceof TutorRequestError && err.status === 409) {
-        setIsComplete(true);
-      }
-      setTutorError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to receive response from the AI tutor.'
-      );
-      return false;
-    } finally {
-      setIsSending(false);
-    }
-  }
+      setIsSending(true);
 
-  async function handlePracticeSubmit(answerText: string) {
-    const succeeded = await handleSendMessage(answerText);
-    setHasSubmittedChallenge(succeeded);
-  }
+      try {
+        const response = await sendTutorMessage(runId, messageText);
+        setTurn(response.turn);
+        setHintsUsed(response.hintsUsed);
+        setIsComplete(response.isComplete);
+        setUnderstanding(response.understanding);
+        setNextStep(response.nextStep);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `tutor-${response.turn}-${Date.now()}`,
+            role: 'tutor',
+            type: response.type,
+            message: response.message,
+            turn: response.turn,
+          },
+        ]);
+        if (response.isComplete && response.understanding) {
+          void recordSessionCompleted({
+            sessionId: runId,
+            turnsUsed: response.turn,
+            hintsUsed: response.hintsUsed,
+            understandingLevel: response.understanding,
+          });
+        }
+        return true;
+      } catch (err) {
+        // Roll back optimistic learner message if the request failed before consuming a turn
+        setMessages((prev) => prev.filter((item) => item.id !== optimisticLearnerId));
+        if (err instanceof TutorRequestError && err.status === 409) {
+          setIsComplete(true);
+        }
+        setTutorError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to receive response from the AI tutor.'
+        );
+        return false;
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [runId, isComplete, isSending, recordSessionCompleted]
+  );
 
-  async function handleShowSolution() {
+  const handlePracticeSubmit = useCallback(
+    async (answerText: string) => {
+      const succeeded = await handleSendMessage(answerText);
+      setHasSubmittedChallenge(succeeded);
+    },
+    [handleSendMessage]
+  );
+
+  const handleShowSolution = useCallback(async () => {
     if (!runId || isComplete || isSending) return;
 
     setTutorError(null);
@@ -191,9 +197,9 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
     } finally {
       setIsSending(false);
     }
-  }
+  }, [runId, isComplete, isSending, recordSessionCompleted]);
 
-  async function handleStartNewRun() {
+  const handleStartNewRun = useCallback(async () => {
     setSelectedIndex(null);
     setPracticeAnswer('');
     setHasSubmittedChallenge(false);
@@ -226,7 +232,19 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
     } finally {
       setIsStarting(false);
     }
-  }
+  }, [runId]);
+
+  const handleChangeAnswer = useCallback((value: string) => {
+    setPracticeAnswer(value);
+    setHasSubmittedChallenge(false);
+  }, []);
+
+  const handleTutorSendMessage = useCallback(
+    async (msg: string) => {
+      await handleSendMessage(msg);
+    },
+    [handleSendMessage]
+  );
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden flex flex-col">
@@ -332,7 +350,11 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
       </motion.header>
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-14 sm:px-8 sm:pt-8 sm:pb-16 lg:px-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-14 sm:px-8 sm:pt-8 sm:pb-16 lg:px-12 focus:outline-none"
+      >
         <motion.div
           initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -360,7 +382,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
 
               <InteractiveArrayVisualizer
                 selectedIndex={selectedIndex}
-                onSelectIndex={(idx) => setSelectedIndex(idx)}
+                onSelectIndex={setSelectedIndex}
               />
 
               <PracticeChallengeCard
@@ -369,10 +391,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
                 isRunComplete={isComplete}
                 isTutorReady={Boolean(runId) && !isStarting}
                 hasSubmitted={hasSubmittedChallenge}
-                onChangeAnswer={(value) => {
-                  setPracticeAnswer(value);
-                  if (hasSubmittedChallenge) setHasSubmittedChallenge(false);
-                }}
+                onChangeAnswer={handleChangeAnswer}
                 onSubmitAnswer={handlePracticeSubmit}
               />
             </div>
@@ -390,9 +409,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
                 isStarting={isStarting}
                 isSending={isSending}
                 error={tutorError}
-                onSendMessage={async (msg) => {
-                  await handleSendMessage(msg);
-                }}
+                onSendMessage={handleTutorSendMessage}
                 onShowSolution={handleShowSolution}
                 onStartNewRun={handleStartNewRun}
                 onRetryStart={initRun}

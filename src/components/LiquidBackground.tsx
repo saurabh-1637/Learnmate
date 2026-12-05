@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 
-export function LiquidBackground() {
+export const LiquidBackground = memo(function LiquidBackground() {
   const shouldReduceMotion = useReducedMotion();
 
   return (
@@ -150,4 +151,4 @@ export function LiquidBackground() {
       />
     </div>
   );
-}
+});

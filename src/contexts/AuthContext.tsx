@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -25,6 +26,7 @@ import {
 } from '../firebase';
 import {
   loginWithPassword,
+  logoutSession,
   setAuthTokenProvider,
   signupWithPassword,
 } from '../services/tutorApi';
@@ -75,6 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Server-issued Bearer token held strictly in memory (never in localStorage/sessionStorage)
   const memoryTokenRef = useRef<string | null>(null);
+  const profileRef = useRef<StudentLearningProfile>(DEFAULT_PROFILE);
+  profileRef.current = profile;
 
   const getToken = useCallback(async (): Promise<string | null> => {
     if (auth.currentUser) {
@@ -224,6 +228,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (memoryTokenRef.current) {
+      await logoutSession();
+    }
     memoryTokenRef.current = null;
     setUser(null);
     setProfile(DEFAULT_PROFILE);
@@ -239,13 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hintsUsed: number;
       understandingLevel: 'Demonstrated Understanding' | 'Developing' | 'Getting Started';
     }) => {
-      const nextCount = profile.practiceSessions + 1;
-      const nextStatus =
-        params.understandingLevel === 'Demonstrated Understanding'
-          ? 'Completed'
-          : profile.learningStatus === 'Completed'
-            ? 'Completed'
-            : 'In Progress';
+      const nextCount = profileRef.current.practiceSessions + 1;
 
       setProfile((prev) => ({
         ...prev,
@@ -271,29 +272,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           console.error('Failed to persist session to Firestore:', err);
         }
-      } else {
-        setProfile((prev) => ({
-          ...prev,
-          learningStatus: nextStatus,
-        }));
       }
     },
-    [profile.learningStatus, profile.practiceSessions, user]
+    [user]
+  );
+
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      authReady,
+      profile,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      logout,
+      recordSessionCompleted,
+    }),
+    [
+      user,
+      authReady,
+      profile,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      logout,
+      recordSessionCompleted,
+    ]
   );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        authReady,
-        profile,
-        signInWithGoogle,
-        signInWithEmail,
-        signUpWithEmail,
-        logout,
-        recordSessionCompleted,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
@@ -76,39 +76,44 @@ export function StudentDashboard({
   const resolvedEmail = user?.email || studentEmail;
   const resolvedName = user?.displayName || profile.displayName || 'Student';
   const safePhotoUrl = sanitizeSafeHttpsUrl(user?.photoUrl || profile.photoUrl);
+  const learningStatus = profile.learningStatus || 'Not Started';
+  const practiceSessions = profile.practiceSessions ?? 0;
 
-  const overviewCards = [
-    {
-      id: 'topic',
-      label: 'Current Learning Topic',
-      value: profile.currentTopic || 'Binary Search',
-      icon: BookOpen,
-      accentClass: 'text-[#6D28D9]',
-    },
-    {
-      id: 'status',
-      label: 'Learning Status',
-      value: profile.learningStatus || 'Not Started',
-      icon: CircleDashed,
-      accentClass: 'text-[#9333EA]',
-    },
-    {
-      id: 'sessions',
-      label: 'Practice Sessions',
-      value: String(profile.practiceSessions ?? 0),
-      icon: Activity,
-      accentClass: 'text-[#DB2777]',
-      isNumeric: true,
-    },
-  ];
+  const overviewCards = useMemo(
+    () => [
+      {
+        id: 'topic',
+        label: 'Current Learning Topic',
+        value: profile.currentTopic || 'Binary Search',
+        icon: BookOpen,
+        accentClass: 'text-[#6D28D9]',
+      },
+      {
+        id: 'status',
+        label: 'Learning Status',
+        value: learningStatus,
+        icon: CircleDashed,
+        accentClass: 'text-[#9333EA]',
+      },
+      {
+        id: 'sessions',
+        label: 'Practice Sessions',
+        value: String(practiceSessions),
+        icon: Activity,
+        accentClass: 'text-[#DB2777]',
+        isNumeric: true,
+      },
+    ],
+    [profile.currentTopic, learningStatus, practiceSessions]
+  );
 
-  function handleSelectTab(tab: DashboardTab) {
+  const handleSelectTab = useCallback((tab: DashboardTab) => {
     setActiveView(tab);
-  }
+  }, []);
 
-  function handleStartLearning() {
+  const handleStartLearning = useCallback(() => {
     onOpenBinarySearch();
-  }
+  }, [onOpenBinarySearch]);
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden flex flex-col">
@@ -123,7 +128,11 @@ export function StudentDashboard({
       />
 
       {/* Main Content Container */}
-      <main className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-28 sm:px-8 sm:pt-8 sm:pb-32 lg:px-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-28 sm:px-8 sm:pt-8 sm:pb-32 lg:px-12 focus:outline-none"
+      >
         <AnimatePresence mode="wait">
           {activeView === 'home' && (
             <motion.div
@@ -233,7 +242,7 @@ export function StudentDashboard({
                             aria-hidden="true"
                           />
                           <span>
-                            <span className="text-[#6A6186]">Difficulty:</span>{' '}
+                            <span className="text-[#534B6D]">Difficulty:</span>{' '}
                             <strong className="font-semibold text-[#1A142D]">
                               Beginner
                             </strong>
@@ -251,7 +260,7 @@ export function StudentDashboard({
                             aria-hidden="true"
                           />
                           <span>
-                            <span className="text-[#6A6186]">Topic:</span>{' '}
+                            <span className="text-[#534B6D]">Topic:</span>{' '}
                             <strong className="font-semibold text-[#1A142D]">
                               Data Structures and Algorithms
                             </strong>
@@ -269,7 +278,7 @@ export function StudentDashboard({
                             aria-hidden="true"
                           />
                           <span>
-                            <span className="text-[#6A6186]">Estimated duration:</span>{' '}
+                            <span className="text-[#534B6D]">Estimated duration:</span>{' '}
                             <strong className="font-semibold text-[#1A142D]">
                               10 minutes
                             </strong>
@@ -315,6 +324,8 @@ export function StudentDashboard({
                               <button
                                 key={num}
                                 type="button"
+                                aria-pressed={isSelected}
+                                aria-label={`Index ${idx}, value ${num}`}
                                 onMouseEnter={() => setHoveredArrayIdx(idx)}
                                 onFocus={() => setHoveredArrayIdx(idx)}
                                 onClick={() => setHoveredArrayIdx(idx)}
@@ -329,7 +340,7 @@ export function StudentDashboard({
                                 </span>
                                 <span
                                   className={`font-mono-math text-[10px] mt-0.5 tabular-nums ${
-                                    isSelected ? 'text-white/85' : 'text-[#756C91]'
+                                    isSelected ? 'text-white/90' : 'text-[#534B6D]'
                                   }`}
                                 >
                                   [{idx}]
@@ -339,7 +350,10 @@ export function StudentDashboard({
                           })}
                         </div>
 
-                        <div className="mt-4 flex items-center justify-between text-[12px] text-[#534B6D]">
+                        <div
+                          aria-live="polite"
+                          className="mt-4 flex items-center justify-between text-[12px] text-[#534B6D]"
+                        >
                           <span>Inspecting index {hoveredArrayIdx}</span>
                           <span className="font-mono-math font-medium text-[#1A142D] tabular-nums">
                             value = {ARRAY_PREVIEW[hoveredArrayIdx]}
@@ -388,7 +402,7 @@ export function StudentDashboard({
                               >
                                 <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
                               </div>
-                              <span className="font-mono-math text-[12px] font-medium text-[#756C91] tabular-nums">
+                              <span className="font-mono-math text-[12px] font-medium text-[#5B527A] tabular-nums">
                                 {step.number}
                               </span>
                             </div>
@@ -436,10 +450,14 @@ export function StudentDashboard({
                         <Compass className="h-5 w-5" strokeWidth={1.85} />
                       </div>
                       <p className="font-display text-[17px] font-semibold text-[#1A142D]">
-                        Your learning journey starts here!
+                        {practiceSessions > 0
+                          ? `${practiceSessions} Practice ${practiceSessions === 1 ? 'Session' : 'Sessions'} Completed`
+                          : 'Your learning journey starts here!'}
                       </p>
                       <p className="mt-1.5 max-w-xs text-[13.5px] leading-relaxed text-[#534B6D]">
-                        Completed topics and practice sessions will appear here once you begin.
+                        {practiceSessions > 0
+                          ? `Current status: ${learningStatus} on ${profile.currentTopic || 'Binary Search'}.`
+                          : 'Completed topics and practice sessions will appear here once you begin.'}
                       </p>
                     </div>
                   </LiquidGlassCard>
@@ -470,7 +488,7 @@ export function StudentDashboard({
                 <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-2.5 max-w-xl">
                     <p className="text-[13px] font-semibold text-[#6D28D9]">
-                      Current Module · Not Started
+                      Current Module · {learningStatus}
                     </p>
                     <h2 className="font-display text-[26px] font-bold text-[#1A142D]">
                       Master Binary Search
@@ -553,17 +571,21 @@ export function StudentDashboard({
                     <Sparkles className="h-5 w-5" strokeWidth={1.85} aria-hidden="true" />
                   </div>
                   <h2 className="font-display text-[19px] font-semibold text-[#1A142D]">
-                    Your learning journey starts here!
+                    {practiceSessions > 0
+                      ? `${profile.currentTopic || 'Binary Search'} · ${learningStatus}`
+                      : 'Your learning journey starts here!'}
                   </h2>
                   <p className="mt-2 text-[14px] leading-relaxed text-[#534B6D]">
-                    No practice sessions have been completed yet. Start your first topic to begin tracking real progress.
+                    {practiceSessions > 0
+                      ? `You have completed ${practiceSessions} practice ${practiceSessions === 1 ? 'session' : 'sessions'}. Keep refining your step-by-step reasoning!`
+                      : 'No practice sessions have been completed yet. Start your first topic to begin tracking real progress.'}
                   </p>
                   <button
                     type="button"
                     onClick={handleStartLearning}
                     className="lm-gradient-cta mt-6 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-[14px] font-semibold cursor-pointer"
                   >
-                    <span>Start Binary Search</span>
+                    <span>{practiceSessions > 0 ? 'Continue Binary Search' : 'Start Binary Search'}</span>
                     <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
                   </button>
                 </div>
@@ -596,6 +618,7 @@ export function StudentDashboard({
                       <img
                         src={safePhotoUrl}
                         alt={resolvedName}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
                       />

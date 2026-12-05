@@ -37,6 +37,7 @@ export interface AuthApiResponse {
 }
 
 const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const REQUEST_TIMEOUT_MS = 25000;
 
 let authTokenProvider: (() => Promise<string | null>) | null = null;
 
@@ -70,17 +71,31 @@ async function requestJson<T>(
     }
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+    : null;
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers,
+      signal: options?.signal ?? controller?.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new TutorRequestError(
+        'The request timed out. Please check your connection and try again.',
+        504
+      );
+    }
     throw new TutorRequestError(
       'Unable to reach the AI tutor server. Ensure the backend service is running.',
       503
     );
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   let data: unknown = null;
@@ -125,6 +140,17 @@ export function signupWithPassword(
     skipAuth: true,
     body: JSON.stringify({ fullName, email, password }),
   });
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await requestJson<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  } catch {
+    // Best-effort server token revocation; client clears local session regardless
+  }
 }
 
 export function startTutorRun(): Promise<TutorApiResponse> {

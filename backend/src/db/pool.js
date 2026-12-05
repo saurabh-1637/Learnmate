@@ -44,9 +44,27 @@ export function resetPoolForTesting() {
 
 function createMockPool() {
   // MOCKED — in-memory store for runs and run_events when DATABASE_URL is not configured
+  const MAX_MOCK_RUNS = 1000;
   const runs = new Map();
   const runEvents = [];
+  const runEventsByRunId = new Map();
   const rowLocks = new Map();
+
+  function evictOldestCompletedRunsIfNeeded() {
+    if (runs.size <= MAX_MOCK_RUNS) return;
+    for (const [id, row] of runs.entries()) {
+      if (row.status === 'completed') {
+        runs.delete(id);
+        runEventsByRunId.delete(id);
+      }
+      if (runs.size <= MAX_MOCK_RUNS) return;
+    }
+    const oldestKey = runs.keys().next().value;
+    if (oldestKey) {
+      runs.delete(oldestKey);
+      runEventsByRunId.delete(oldestKey);
+    }
+  }
 
   function acquireRunLock(runId) {
     const prev = rowLocks.get(runId) || Promise.resolve();
@@ -83,6 +101,7 @@ function createMockPool() {
     }
 
     if (upper.startsWith('INSERT INTO RUNS')) {
+      evictOldestCompletedRunsIfNeeded();
       const id = params[0];
       const owner_uid = params.length > 1 ? params[1] : null;
       runs.set(id, {
@@ -125,14 +144,21 @@ function createMockPool() {
         response_type = match ? match[1].toLowerCase() : 'redirect';
       }
 
-      runEvents.push({
+      const evt = {
         id,
         run_id,
         event_type,
         turn_number,
         response_type,
         created_at: new Date(Date.now() + runEvents.length),
-      });
+      };
+      runEvents.push(evt);
+      const bucket = runEventsByRunId.get(run_id);
+      if (bucket) {
+        bucket.push(evt);
+      } else {
+        runEventsByRunId.set(run_id, [evt]);
+      }
       return { rows: [] };
     }
 
@@ -144,13 +170,12 @@ function createMockPool() {
 
     if (upper.startsWith('SELECT') && upper.includes('FROM RUN_EVENTS WHERE RUN_ID = $1')) {
       const [runId] = params;
-      const rows = runEvents
-        .filter((e) => e.run_id === runId)
-        .map((e) => ({
-          turn_number: e.turn_number,
-          event_type: e.event_type,
-          response_type: e.response_type,
-        }));
+      const bucket = runEventsByRunId.get(runId) || [];
+      const rows = bucket.map((e) => ({
+        turn_number: e.turn_number,
+        event_type: e.event_type,
+        response_type: e.response_type,
+      }));
       return { rows };
     }
 
@@ -228,8 +253,17 @@ function createMockPool() {
               }
               for (const id of txState.createdRunIds) {
                 runs.delete(id);
+                runEventsByRunId.delete(id);
               }
-              runEvents.length = txState.eventsStartLen;
+              const rolledBackEvents = runEvents.splice(txState.eventsStartLen);
+              for (const evt of rolledBackEvents) {
+                const bucket = runEventsByRunId.get(evt.run_id);
+                if (bucket) {
+                  const idx = bucket.indexOf(evt);
+                  if (idx !== -1) bucket.splice(idx, 1);
+                  if (bucket.length === 0) runEventsByRunId.delete(evt.run_id);
+                }
+              }
               txState = null;
             }
             releaseAllLocks();
@@ -279,6 +313,8 @@ export function getPool() {
       max: 10,
       connectionTimeoutMillis: 8000,
       idleTimeoutMillis: 30000,
+      statement_timeout: 15000,
+      query_timeout: 15000,
     });
 
     activePool.on('error', (err) => {

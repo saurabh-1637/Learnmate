@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { LogOut, User } from 'lucide-react';
 import { LearnMateLogo } from './LearnMateLogo';
@@ -30,7 +31,7 @@ function getStudentInitials(email: string, name?: string): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-export function DashboardTopNav({
+export const DashboardTopNav = memo(function DashboardTopNav({
   activeTab,
   studentEmail,
   studentName,
@@ -75,6 +76,7 @@ export function DashboardTopNav({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={`relative py-2 text-[14.5px] font-semibold tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'text-[#6D28D9]'
@@ -100,6 +102,7 @@ export function DashboardTopNav({
             type="button"
             onClick={() => onSelectTab('profile')}
             aria-label="Student profile"
+            aria-current={activeTab === 'profile' ? 'page' : undefined}
             title={studentEmail || studentName || 'Student profile'}
             className={`relative flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center overflow-hidden rounded-full border transition-all cursor-pointer ${
               activeTab === 'profile'
@@ -115,6 +118,7 @@ export function DashboardTopNav({
               <img
                 src={safePhotoUrl}
                 alt={studentName || 'Student avatar'}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover"
               />
@@ -142,4 +146,4 @@ export function DashboardTopNav({
       </div>
     </motion.header>
   );
-}
+});

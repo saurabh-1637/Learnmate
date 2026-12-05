@@ -1,16 +1,21 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { MotionConfig, AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { LiquidBackground } from './components/LiquidBackground';
 import { StudyShowcaseStage } from './components/StudyShowcaseStage';
 import { LiquidGlassCard } from './components/LiquidGlassCard';
 import { LearnMateLogo } from './components/LearnMateLogo';
 import { AuthForms, type AuthViewMode } from './components/AuthForms';
-import { StudentDashboard } from './components/StudentDashboard';
-import { BinarySearchPage } from './components/BinarySearchPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import type { DashboardTab } from './components/DashboardTopNav';
 import { LIQUID_EASE, pageStageVariants } from './animations/variants';
+
+const StudentDashboard = lazy(() =>
+  import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const BinarySearchPage = lazy(() =>
+  import('./components/BinarySearchPage').then((m) => ({ default: m.BinarySearchPage }))
+);
 
 type AppRoute = '/' | '/dashboard' | '/learn/binary-search';
 
@@ -19,6 +24,20 @@ function resolveRouteFromPath(pathname: string): AppRoute {
   if (normalized === '/learn/binary-search') return '/learn/binary-search';
   if (normalized === '/dashboard') return '/dashboard';
   return '/';
+}
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="relative z-10 flex flex-1 items-center justify-center p-8"
+    >
+      <div className="lm-liquid-glass rounded-2xl px-6 py-4 text-[14px] font-semibold text-[#2B2244]">
+        Loading workspace...
+      </div>
+    </div>
+  );
 }
 
 function AppShell() {
@@ -40,13 +59,13 @@ function AppShell() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  function navigate(nextRoute: AppRoute) {
+  const navigate = useCallback((nextRoute: AppRoute) => {
     if (window.location.pathname !== nextRoute) {
       window.history.pushState({}, '', nextRoute);
     }
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }
+  }, []);
 
   // Enforce client-side route protection once auth readiness settles
   useEffect(() => {
@@ -66,55 +85,73 @@ function AppShell() {
     }
   }, [authReady, user, route]);
 
-  function handleSwitchMode(nextMode: AuthViewMode) {
-    if (nextMode === 'signup' || (authMode === 'login' && nextMode === 'forgot')) {
-      setDirection(1);
-    } else {
-      setDirection(-1);
-    }
-    setAuthMode(nextMode);
-  }
+  const handleSwitchMode = useCallback(
+    (nextMode: AuthViewMode) => {
+      if (nextMode === 'signup' || (authMode === 'login' && nextMode === 'forgot')) {
+        setDirection(1);
+      } else {
+        setDirection(-1);
+      }
+      setAuthMode(nextMode);
+    },
+    [authMode]
+  );
 
-  function handleLoginSuccess(email: string) {
-    setStudentEmail(email);
-    setDashboardTab('home');
-    navigate('/dashboard');
-  }
+  const handleLoginSuccess = useCallback(
+    (email: string) => {
+      setStudentEmail(email);
+      setDashboardTab('home');
+      navigate('/dashboard');
+    },
+    [navigate]
+  );
 
-  async function handleLogout() {
+  const handleLogout = useCallback(async () => {
     await logout();
     setStudentEmail('');
     setAuthMode('login');
     setDirection(-1);
     navigate('/');
-  }
+  }, [logout, navigate]);
 
-  function handleOpenBinarySearch() {
+  const handleOpenBinarySearch = useCallback(() => {
     navigate('/learn/binary-search');
-  }
+  }, [navigate]);
 
-  function handleNavigateDashboardFromLearn(tab: DashboardTab = 'home') {
-    setDashboardTab(tab);
-    navigate('/dashboard');
-  }
+  const handleNavigateDashboardFromLearn = useCallback(
+    (tab: DashboardTab = 'home') => {
+      setDashboardTab(tab);
+      navigate('/dashboard');
+    },
+    [navigate]
+  );
 
   const effectiveRoute: AppRoute = user ? route : '/';
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen w-full overflow-x-hidden flex flex-col">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-white focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-[#1A142D] focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
+
         {/* Animated ambient liquid mesh + floating glass spheres */}
         <LiquidBackground />
 
         <AnimatePresence mode="wait">
           {effectiveRoute === '/' && (
             <motion.main
+              id="main-content"
+              tabIndex={-1}
               key="auth-experience"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
               transition={{ duration: 0.35, ease: LIQUID_EASE }}
-              className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 flex items-center px-4 py-6 sm:px-8 sm:py-10 lg:px-12 lg:py-12"
+              className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 flex items-center px-4 py-6 sm:px-8 sm:py-10 lg:px-12 lg:py-12 focus:outline-none"
             >
               <motion.div
                 variants={shouldReduceMotion ? undefined : pageStageVariants}
@@ -150,7 +187,7 @@ function AppShell() {
                   </LiquidGlassCard>
 
                   {/* Quiet legal/context line below card */}
-                  <p className="mt-5 text-center text-[12.5px] text-[#6A6186]">
+                  <p className="mt-5 text-center text-[12.5px] text-[#534B6D]">
                     LearnMate AI Student Portal · Protected by Google OAuth &amp; verified session tokens
                   </p>
                 </motion.div>
@@ -167,13 +204,15 @@ function AppShell() {
               transition={{ duration: 0.35, ease: LIQUID_EASE }}
               className="relative z-10 flex-1 flex flex-col"
             >
-              <StudentDashboard
-                key={dashboardTab}
-                studentEmail={user?.email || studentEmail}
-                initialTab={dashboardTab}
-                onOpenBinarySearch={handleOpenBinarySearch}
-                onLogout={handleLogout}
-              />
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <StudentDashboard
+                  key={dashboardTab}
+                  studentEmail={user?.email || studentEmail}
+                  initialTab={dashboardTab}
+                  onOpenBinarySearch={handleOpenBinarySearch}
+                  onLogout={handleLogout}
+                />
+              </Suspense>
             </motion.div>
           )}
 
@@ -186,9 +225,11 @@ function AppShell() {
               transition={{ duration: 0.35, ease: LIQUID_EASE }}
               className="relative z-10 flex-1 flex flex-col"
             >
-              <BinarySearchPage
-                onNavigateDashboard={handleNavigateDashboardFromLearn}
-              />
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <BinarySearchPage
+                  onNavigateDashboard={handleNavigateDashboardFromLearn}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>

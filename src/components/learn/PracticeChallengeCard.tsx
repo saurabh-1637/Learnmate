@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { memo, useRef, useState, type FormEvent } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Code2, Send, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { LIQUID_EASE } from '../../animations/variants';
@@ -21,7 +21,7 @@ const GUIDING_QUESTIONS = [
   'Which half should be eliminated?',
 ];
 
-export function PracticeChallengeCard({
+export const PracticeChallengeCard = memo(function PracticeChallengeCard({
   answer,
   isSubmitting,
   isRunComplete,
@@ -31,6 +31,7 @@ export function PracticeChallengeCard({
   onSubmitAnswer,
 }: PracticeChallengeCardProps) {
   const [validationError, setValidationError] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -39,11 +40,13 @@ export function PracticeChallengeCard({
 
     if (!answer.trim()) {
       setValidationError('Please enter your step-by-step reasoning before submitting.');
+      textareaRef.current?.focus();
       return;
     }
 
     if (answer.length > 1000) {
       setValidationError('Please keep your reasoning within 1000 characters.');
+      textareaRef.current?.focus();
       return;
     }
 
@@ -120,6 +123,7 @@ export function PracticeChallengeCard({
             Your Step-by-Step Answer
           </label>
           <textarea
+            ref={textareaRef}
             id="binary-search-answer"
             rows={4}
             maxLength={1000}
@@ -137,12 +141,22 @@ export function PracticeChallengeCard({
                   : 'Example: Initial low = 0, high = 8, first mid = 4 (value 23), eliminate left half...'
             }
             aria-invalid={Boolean(validationError)}
-            className={`lm-glass-input w-full rounded-2xl px-4 py-3 text-[14.5px] leading-relaxed text-[#1A142D] placeholder:text-[#7E789C] resize-y min-h-[112px] disabled:opacity-70 ${
+            aria-describedby={
+              validationError
+                ? 'challenge-answer-error'
+                : answer.length >= 800
+                  ? 'challenge-answer-count'
+                  : undefined
+            }
+            className={`lm-glass-input w-full rounded-2xl px-4 py-3 text-[14.5px] leading-relaxed text-[#1A142D] placeholder:text-[#5B527A] resize-y min-h-[112px] disabled:opacity-70 ${
               validationError ? 'lm-glass-input--error' : ''
             }`}
           />
           {answer.length >= 800 && (
-            <p className="mt-1 text-right font-mono-math text-[11.5px] text-[#534B6D] tabular-nums">
+            <p
+              id="challenge-answer-count"
+              className="mt-1 text-right font-mono-math text-[11.5px] text-[#534B6D] tabular-nums"
+            >
               {answer.length}/1000 characters
             </p>
           )}
@@ -152,6 +166,7 @@ export function PracticeChallengeCard({
           {validationError && (
             <motion.p
               key="challenge-error"
+              id="challenge-answer-error"
               role="alert"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
@@ -210,4 +225,4 @@ export function PracticeChallengeCard({
       </form>
     </section>
   );
-}
+});

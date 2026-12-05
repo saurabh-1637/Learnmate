@@ -47,6 +47,7 @@ function getConfiguredGeminiClient() {
   const ai = new GoogleGenAI({
     apiKey: cfg.geminiApiKey,
     httpOptions: {
+      timeout: 20000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -54,6 +55,16 @@ function getConfiguredGeminiClient() {
   });
 
   return { ai, model: cfg.geminiModel };
+}
+
+function assertRunOwnership(run, ownerUid, actionLabel = 'access') {
+  if (ownerUid !== null && ownerUid !== undefined) {
+    if (run.owner_uid !== ownerUid) {
+      throw new TutorApiError(`You do not have permission to ${actionLabel} this tutor session.`, 403);
+    }
+  } else if (run.owner_uid) {
+    throw new TutorApiError(`You do not have permission to ${actionLabel} this tutor session.`, 403);
+  }
 }
 
 function buildSystemInstruction() {
@@ -122,10 +133,12 @@ function containsSensitiveLeak(text) {
   const leakPatterns = [
     /GEMINI_API_KEY/i,
     /DATABASE_URL/i,
+    /AUTH_SESSION_SECRET/i,
     /AIza[0-9A-Za-z_-]{20,}/,
     /AQ\.[0-9A-Za-z_-]{20,}/,
     /process\.env/i,
     /<untrusted_learner_message>/i,
+    /BEGIN\s+PRIVATE\s+KEY/i,
   ];
   return leakPatterns.some((rx) => rx.test(text));
 }
@@ -181,6 +194,7 @@ async function callGeminiStructured({ promptContents }) {
         systemInstruction: buildSystemInstruction(),
         responseMimeType: 'application/json',
         responseSchema: RESPONSE_SCHEMA,
+        abortSignal: AbortSignal.timeout(20000),
       },
     });
 
@@ -281,9 +295,7 @@ export async function resetRun(previousRunId, ownerUid = null) {
 
       if (prevResult.rows.length > 0) {
         const prev = prevResult.rows[0];
-        if (prev.owner_uid && ownerUid && prev.owner_uid !== ownerUid) {
-          throw new TutorApiError('You do not have permission to reset this tutor session.', 403);
-        }
+        assertRunOwnership(prev, ownerUid, 'reset');
         if (prev.status === 'active') {
           await client.query(
             `UPDATE runs
@@ -402,9 +414,7 @@ export async function processLearnerMessage(
     }
 
     const run = runRes.rows[0];
-    if (run.owner_uid && ownerUid && run.owner_uid !== ownerUid) {
-      throw new TutorApiError('You do not have permission to access this tutor session.', 403);
-    }
+    assertRunOwnership(run, ownerUid, 'access');
     if (run.status === 'completed' || run.turns_used >= MAX_TURNS) {
       throw new TutorApiError(
         'This run has reached its 3-turn limit or is already complete. Click Start New Run to practice again.',
@@ -731,9 +741,7 @@ export async function revealSolution(
     }
 
     const run = runRes.rows[0];
-    if (run.owner_uid && ownerUid && run.owner_uid !== ownerUid) {
-      throw new TutorApiError('You do not have permission to access this tutor session.', 403);
-    }
+    assertRunOwnership(run, ownerUid, 'access');
     if (run.status === 'completed' || run.turns_used >= MAX_TURNS) {
       throw new TutorApiError(
         'This run is already complete. Start a new run to practice again.',

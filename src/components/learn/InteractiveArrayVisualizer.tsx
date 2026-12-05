@@ -1,3 +1,4 @@
+import { memo, useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Crosshair } from 'lucide-react';
 import { LIQUID_EASE } from '../../animations/variants';
@@ -14,13 +15,32 @@ const INITIAL_LOW = 0;
 const INITIAL_HIGH = BINARY_SEARCH_ARRAY.length - 1;
 const INITIAL_MID = Math.floor(INITIAL_LOW + (INITIAL_HIGH - INITIAL_LOW) / 2);
 
-export function InteractiveArrayVisualizer({
+export const InteractiveArrayVisualizer = memo(function InteractiveArrayVisualizer({
   selectedIndex,
   onSelectIndex,
 }: InteractiveArrayVisualizerProps) {
   const shouldReduceMotion = useReducedMotion();
+  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const selectedValue =
     selectedIndex !== null ? BINARY_SEARCH_ARRAY[selectedIndex] : null;
+
+  function handleCardKeyDown(idx: number, e: KeyboardEvent<HTMLButtonElement>) {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % BINARY_SEARCH_ARRAY.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + BINARY_SEARCH_ARRAY.length) % BINARY_SEARCH_ARRAY.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = BINARY_SEARCH_ARRAY.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      onSelectIndex(nextIdx);
+      cardRefs.current[nextIdx]?.focus();
+    }
+  }
 
   return (
     <section
@@ -36,12 +56,12 @@ export function InteractiveArrayVisualizer({
             Interactive Array Visualizer
           </h2>
           <p className="mt-1 text-[14px] text-[#534B6D]">
-            Click any element card to inspect its index and value.
+            Click or use arrow keys on any element card to inspect its index and value.
           </p>
         </div>
 
         <div className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#1E1B4B] shrink-0">
-          <Crosshair className="h-4 w-4 text-[#0284C7]" strokeWidth={2} aria-hidden="true" />
+          <Crosshair className="h-4 w-4 text-[#0369A1]" strokeWidth={2} aria-hidden="true" />
           <span>Target:</span>
           <span className="font-mono-math text-[15px] font-bold text-[#0369A1] tabular-nums">
             {BINARY_SEARCH_TARGET}
@@ -100,11 +120,11 @@ export function InteractiveArrayVisualizer({
           const isTarget = value === BINARY_SEARCH_TARGET;
           const isSelected = selectedIndex === idx;
 
-          // Build clean pointer tags (unboxed short codes)
+          // Build clean pointer tags (unboxed short codes with >=4.5:1 contrast)
           const markers: Array<{ label: string; colorClass: string }> = [];
-          if (isLow) markers.push({ label: 'L', colorClass: 'text-[#0284C7]' });
-          if (isMid) markers.push({ label: 'M', colorClass: 'text-[#4F46E5]' });
-          if (isHigh) markers.push({ label: 'H', colorClass: 'text-[#7C3AED]' });
+          if (isLow) markers.push({ label: 'L', colorClass: 'text-[#0369A1]' });
+          if (isMid) markers.push({ label: 'M', colorClass: 'text-[#4338CA]' });
+          if (isHigh) markers.push({ label: 'H', colorClass: 'text-[#6D28D9]' });
           if (isTarget) markers.push({ label: 'Target', colorClass: 'text-[#0F766E]' });
 
           let borderStyle = 'border-white/90';
@@ -125,8 +145,12 @@ export function InteractiveArrayVisualizer({
           return (
             <motion.button
               key={`${idx}-${value}`}
+              ref={(el) => {
+                cardRefs.current[idx] = el;
+              }}
               type="button"
               onClick={() => onSelectIndex(idx)}
+              onKeyDown={(e) => handleCardKeyDown(idx, e)}
               aria-pressed={isSelected}
               aria-label={`Index ${idx}, value ${value}${
                 isLow ? ', Low pointer' : ''
@@ -158,7 +182,7 @@ export function InteractiveArrayVisualizer({
               </span>
 
               {/* Index Label */}
-              <span className="font-mono-math text-[11px] font-medium text-[#646082] tabular-nums">
+              <span className="font-mono-math text-[11px] font-medium text-[#534B6D] tabular-nums">
                 idx {idx}
               </span>
             </motion.button>
@@ -178,14 +202,14 @@ export function InteractiveArrayVisualizer({
               <span className="font-mono-math font-semibold tabular-nums">
                 Index {selectedIndex}
               </span>
-              <span className="text-[#94A3B8]" aria-hidden="true">
+              <span className="text-[#5B527A]" aria-hidden="true">
                 ·
               </span>
               <span className="font-mono-math font-semibold tabular-nums">
                 Value {selectedValue}
               </span>
             </div>
-            <span className="text-[13px] font-medium text-[#4F46E5]">
+            <span className="text-[13px] font-medium text-[#4338CA]">
               {selectedValue === BINARY_SEARCH_TARGET
                 ? 'Matches target (31)'
                 : selectedValue < BINARY_SEARCH_TARGET
@@ -201,4 +225,4 @@ export function InteractiveArrayVisualizer({
       </div>
     </section>
   );
-}
+});

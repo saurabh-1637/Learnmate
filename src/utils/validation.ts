@@ -45,8 +45,16 @@ export function validatePassword(password: string, enforceLength = false): strin
   if (!password) {
     return 'Password is required.';
   }
-  if (enforceLength && password.length < 8) {
-    return 'Password must be at least 8 characters long.';
+  if (password.length > 128) {
+    return 'Password cannot exceed 128 characters.';
+  }
+  if (enforceLength) {
+    if (password.length < 8) {
+      return 'Password must be at least 8 characters long.';
+    }
+    if (!/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
+      return 'Password must include at least one letter and one number.';
+    }
   }
   return undefined;
 }

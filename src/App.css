@@ -1,7 +1,7 @@
 :root {
   --lm-ink-primary: #1a142d;
   --lm-ink-secondary: #534b6d;
-  --lm-ink-muted: #756c91;
+  --lm-ink-muted: #5b527a;
   --lm-accent-violet: #7c3aed;
   --lm-accent-iris: #9333ea;
   --lm-accent-rose: #ec4899;
@@ -313,13 +313,16 @@ body {
 /* Accessible focus rings */
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid #7c3aed;
   outline-offset: 2px;
 }
 
 /* Input itself shouldn't double-ring inside .lm-glass-input */
-.lm-glass-input input:focus-visible {
+.lm-glass-input input:focus-visible,
+.lm-glass-input textarea:focus-visible {
   outline: none;
 }
 

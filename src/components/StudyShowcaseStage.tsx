@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { memo, useRef, useState, type MouseEvent } from 'react';
 import {
   motion,
   useMotionValue,
@@ -12,7 +12,7 @@ import { LIQUID_EASE, SPRING_TILT } from '../animations/variants';
 const STUDY_ILLUSTRATION_URL =
   '/src/assets/images/student_liquid_glass_study_1796446992749.jpg';
 
-export function StudyShowcaseStage() {
+export const StudyShowcaseStage = memo(function StudyShowcaseStage() {
   const stageRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
   const [imageError, setImageError] = useState(false);
@@ -76,6 +76,8 @@ export function StudyShowcaseStage() {
               <img
                 src={STUDY_ILLUSTRATION_URL}
                 alt="3D illustration of a university student studying on a laptop surrounded by floating frosted glass books, prisms, and orbital atoms"
+                loading="eager"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setImageError(true)}
                 className="h-full w-full object-cover object-center select-none"
@@ -246,4 +248,4 @@ export function StudyShowcaseStage() {
       </div>
     </motion.section>
   );
-}
+});

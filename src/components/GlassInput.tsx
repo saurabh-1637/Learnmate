@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { memo, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { LIQUID_EASE } from '../animations/variants';
@@ -12,7 +12,7 @@ interface GlassInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 's
   isPassword?: boolean;
 }
 
-export function GlassInput({
+export const GlassInput = memo(function GlassInput({
   id,
   label,
   icon,
@@ -59,7 +59,7 @@ export function GlassInput({
               ? 'text-[#E11D48]'
               : isFocused
                 ? 'text-[#7C3AED]'
-                : 'text-[#6E648C]'
+                : 'text-[#5B527A]'
           }`}
           aria-hidden="true"
         >
@@ -81,7 +81,7 @@ export function GlassInput({
             setIsFocused(false);
             rest.onBlur?.(e);
           }}
-          className="w-full bg-transparent py-3 text-[15px] font-medium text-[#1A142D] placeholder:text-[#8A80A8] placeholder:font-normal focus:outline-none"
+          className="w-full bg-transparent py-3 text-[15px] font-medium text-[#1A142D] placeholder:text-[#645A82] placeholder:font-normal focus:outline-none"
           {...rest}
         />
 
@@ -91,12 +91,12 @@ export function GlassInput({
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
             aria-pressed={showPassword}
-            className="ml-1 -mr-1.5 flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#6E648C] transition-colors hover:bg-white/60 hover:text-[#1A142D]"
+            className="ml-1 -mr-1.5 flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#5B527A] transition-colors hover:bg-white/60 hover:text-[#1A142D]"
           >
             {showPassword ? (
-              <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             ) : (
-              <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             )}
           </button>
         )}
@@ -118,11 +118,11 @@ export function GlassInput({
             <span>{error}</span>
           </motion.p>
         ) : hint ? (
-          <p id={hintId} className="text-[12px] text-[#6A6186] pt-0.5">
+          <p id={hintId} className="text-[12px] text-[#534B6D] pt-0.5">
             {hint}
           </p>
         ) : null}
       </AnimatePresence>
     </div>
   );
-}
+});

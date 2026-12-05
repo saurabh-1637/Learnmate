@@ -37,3 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_run_events_run_id_created_at
 CREATE UNIQUE INDEX IF NOT EXISTS idx_run_events_unique_submission_turn
   ON run_events (run_id, turn_number)
   WHERE event_type = 'learner_submission';
+
+CREATE INDEX IF NOT EXISTS idx_runs_owner_uid
+  ON runs (owner_uid)
+  WHERE owner_uid IS NOT NULL;

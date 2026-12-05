@@ -726,4 +726,138 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
       await new Promise((resolve) => securedServer.close(resolve));
     }
   });
+
+  it('Test 16: Strict payload validation, weak password rejection, brute-force lockout, and logout token revocation', async () => {
+    const securedApp = express();
+    securedApp.use(
+      '/api',
+      createTutorRouter({
+        evaluateFn: deterministicEvaluator,
+        rateLimitMax: 200,
+        authRateLimitMax: 200,
+        requireAuth: true,
+      })
+    );
+    const securedServer = http.createServer(securedApp);
+    await new Promise((resolve) => securedServer.listen(0, '127.0.0.1', resolve));
+    const securedUrl = `http://127.0.0.1:${securedServer.address().port}`;
+
+    try {
+      // 1. Weak password without numbers rejected with 400
+      const weakSignup = await fetch(`${securedUrl}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Test User',
+          email: `weak.${Date.now()}@university.edu`,
+          password: 'OnlyLettersPassword',
+        }),
+      });
+      assert.equal(weakSignup.status, 400);
+
+      // 2. Extra unknown field rejected by .strict() schema
+      const extraFieldRes = await fetch(`${securedUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'student@university.edu',
+          password: 'Password123',
+          role: 'admin',
+        }),
+      });
+      assert.equal(extraFieldRes.status, 400);
+
+      // 3. Valid signup issues revocable lm_ token; POST /api/auth/logout revokes it
+      const email = `revoke.${Date.now()}@university.edu`;
+      const signup = await fetch(`${securedUrl}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Revoke Tester',
+          email,
+          password: 'StrongPassword123',
+        }),
+      });
+      assert.equal(signup.status, 201);
+      const { token } = await signup.json();
+
+      const meBefore = await fetch(`${securedUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(meBefore.status, 200);
+
+      const logoutRes = await fetch(`${securedUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(logoutRes.status, 200);
+
+      const meAfter = await fetch(`${securedUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(meAfter.status, 401);
+
+      // 4. Per-account brute-force lockout after 5 failed attempts -> 429
+      for (let i = 0; i < 5; i += 1) {
+        const attempt = await fetch(`${securedUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password: 'WrongPassword123' }),
+        });
+        assert.equal(attempt.status, 401);
+      }
+      const lockedOut = await fetch(`${securedUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'StrongPassword123' }),
+      });
+      assert.equal(lockedOut.status, 429);
+    } finally {
+      await new Promise((resolve) => securedServer.close(resolve));
+    }
+  });
+
+  it('Test 17: Authenticated users cannot hijack unowned (owner_uid IS NULL) sessions', async () => {
+    const startUnowned = await request('/api/tutor/start', { method: 'POST', body: {} });
+    assert.equal(startUnowned.status, 201);
+
+    const securedApp = express();
+    securedApp.use(
+      '/api',
+      createTutorRouter({
+        evaluateFn: deterministicEvaluator,
+        rateLimitMax: 200,
+        authRateLimitMax: 200,
+        requireAuth: true,
+      })
+    );
+    const securedServer = http.createServer(securedApp);
+    await new Promise((resolve) => securedServer.listen(0, '127.0.0.1', resolve));
+    const securedUrl = `http://127.0.0.1:${securedServer.address().port}`;
+
+    try {
+      const signup = await fetch(`${securedUrl}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Hijack Check',
+          email: `hijack.${Date.now()}@university.edu`,
+          password: 'StrongPassword123',
+        }),
+      });
+      const { token } = await signup.json();
+
+      const hijackAttempt = await fetch(`${securedUrl}/api/tutor/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ runId: startUnowned.data.runId, message: 'low=0, high=8' }),
+      });
+      assert.equal(hijackAttempt.status, 403);
+    } finally {
+      await new Promise((resolve) => securedServer.close(resolve));
+    }
+  });
 });

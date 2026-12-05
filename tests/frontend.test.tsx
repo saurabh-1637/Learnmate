@@ -130,6 +130,12 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
+      if (url.endsWith('/api/auth/logout')) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.endsWith('/api/tutor/start')) {
         const headers = (init?.headers || {}) as Record<string, string>;
         if (!headers.Authorization?.startsWith('Bearer ')) {
@@ -302,5 +308,71 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
     await waitForText(container, 'Welcome Back!');
 
     assert.equal(window.location.pathname, '/');
+  });
+
+  it('Test 15: Accessibility landmarks, skip link, validation focus/ARIA, and keyboard array navigation work cleanly', async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(React.createElement(App));
+    });
+    await waitForText(container, 'Welcome Back!');
+
+    // 1. Skip link and #main-content landmark
+    const skipLink = container.querySelector('a[href="#main-content"]');
+    assert.ok(skipLink, 'Skip to main content link must exist');
+    const mainLandmark = container.querySelector('#main-content');
+    assert.ok(mainLandmark, 'Main landmark with id="main-content" must exist');
+
+    // 2. Empty login submission sets aria-invalid, aria-describedby, and focuses email input
+    const emailInput = container.querySelector('#login-email') as HTMLInputElement;
+    const passwordInput = container.querySelector('#login-password') as HTMLInputElement;
+    const loginForm = emailInput.closest('form') as HTMLFormElement;
+    await act(async () => {
+      loginForm.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flushUi(50);
+
+    assert.equal(emailInput.getAttribute('aria-invalid'), 'true');
+    assert.equal(emailInput.getAttribute('aria-describedby'), 'login-email-error');
+    assert.equal(document.activeElement, emailInput);
+
+    // 3. Sign in and test dashboard aria-current + keyboard arrow navigation in Binary Search visualizer
+    await act(async () => {
+      setNativeInputValue(emailInput, 'alex.rivera@university.edu');
+      setNativeInputValue(passwordInput, 'SecurePass123');
+    });
+    await act(async () => {
+      loginForm.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await waitForText(container, 'Welcome back, Student!');
+
+    const activeTopNavBtn = container.querySelector(
+      'nav[aria-label="Primary dashboard navigation"] button[aria-current="page"]'
+    );
+    assert.ok(activeTopNavBtn, 'Active top nav tab should expose aria-current="page"');
+
+    const startLearningBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Start Learning')
+    );
+    await act(async () => {
+      startLearningBtn?.click();
+    });
+    await waitForText(container, "Let's Master Binary Search");
+
+    const arrayButtons = Array.from(
+      container.querySelectorAll('[aria-label="Sorted array elements"] button')
+    ) as HTMLButtonElement[];
+    assert.equal(arrayButtons.length, 9);
+
+    await act(async () => {
+      arrayButtons[0].click();
+      arrayButtons[0].dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+      );
+    });
+    await flushUi(50);
+
+    assert.equal(arrayButtons[1].getAttribute('aria-pressed'), 'true');
+    assert.ok(container.textContent?.includes('Index 1'));
   });
 });
