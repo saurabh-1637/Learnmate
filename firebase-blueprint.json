@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII student profile and learning overview stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the student.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL from Google Sign-In.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "currentTopic": {
+          "type": "string",
+          "description": "Currently active learning topic.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "learningStatus": {
+          "type": "string",
+          "enum": ["Not Started", "In Progress", "Completed"],
+          "description": "Current progress status for the active topic."
+        },
+        "practiceSessions": {
+          "type": "integer",
+          "description": "Number of completed tutor practice sessions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "currentTopic",
+        "learningStatus",
+        "practiceSessions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing the student's verified email and auth provider.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the parent user document.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Student email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether the student's email is verified."
+        },
+        "providerId": {
+          "type": "string",
+          "description": "Authentication provider identifier (e.g., google.com).",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when private info was last synced."
+        }
+      },
+      "required": ["uid", "email", "emailVerified", "providerId", "updatedAt"]
+    },
+    "LearningSession": {
+      "title": "LearningSession",
+      "description": "Student practice session summary for a topic run.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Session document ID matching the backend run ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topic": {
+          "type": "string",
+          "description": "Topic identifier (e.g., Binary Search).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"],
+          "description": "Lifecycle status of the learning session."
+        },
+        "turnsUsed": {
+          "type": "integer",
+          "description": "Number of learner turns consumed (0-3)."
+        },
+        "hintsUsed": {
+          "type": "integer",
+          "description": "Number of progressive hints used (0-2)."
+        },
+        "understandingLevel": {
+          "type": "string",
+          "enum": ["Demonstrated Understanding", "Developing", "Getting Started"],
+          "description": "Assessment level awarded on completion."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "topic",
+        "status",
+        "turnsUsed",
+        "hintsUsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student non-PII profile and learning progress summary."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII subcollection (strictly info doc) accessible only to the verified owner."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LearningSession" },
+      "description": "Per-student learning session records scoped under the owner's user document."
+    }
+  }
+}

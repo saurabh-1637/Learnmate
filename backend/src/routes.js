@@ -3,6 +3,11 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { validateConfig } from './config.js';
 import {
+  authenticatePasswordAccount,
+  createAuthMiddleware,
+  registerPasswordAccount,
+} from './auth.js';
+import {
   createRun,
   resetRun,
   processLearnerMessage,
@@ -28,10 +33,55 @@ const ResetRequestSchema = z.object({
   runId: z.string().uuid('Invalid runId format. Expected a valid UUID.').optional(),
 });
 
+const SignupSchema = z.object({
+  fullName: z
+    .string({ error: 'Full name is required.' })
+    .trim()
+    .min(2, 'Full name must be at least 2 characters.')
+    .max(100, 'Full name cannot exceed 100 characters.'),
+  email: z
+    .string({ error: 'Student email is required.' })
+    .trim()
+    .email('Please enter a valid student email address.')
+    .max(254, 'Email address is too long.'),
+  password: z
+    .string({ error: 'Password is required.' })
+    .min(8, 'Password must be at least 8 characters long.')
+    .max(128, 'Password cannot exceed 128 characters.'),
+});
+
+const LoginSchema = z.object({
+  email: z
+    .string({ error: 'Student email is required.' })
+    .trim()
+    .email('Please enter a valid student email address.')
+    .max(254, 'Email address is too long.'),
+  password: z
+    .string({ error: 'Password is required.' })
+    .min(1, 'Password is required.')
+    .max(128, 'Password cannot exceed 128 characters.'),
+});
+
 export function createTutorRouter(options = {}) {
   const router = express.Router();
   const cfg = validateConfig(process.env);
   const evaluateFn = options.evaluateFn;
+  const requireAuth = createAuthMiddleware({
+    requireAuth: options.requireAuth !== false,
+  });
+
+  const authRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: options.authRateLimitMax ?? 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+    handler: (_req, res) => {
+      res.status(429).json({
+        error: 'Too many authentication attempts. Please wait a minute and try again.',
+      });
+    },
+  });
 
   const tutorRateLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -67,11 +117,50 @@ export function createTutorRouter(options = {}) {
     });
   });
 
-  router.use('/tutor', tutorRateLimiter);
+  router.use('/auth', authRateLimiter);
 
-  router.post('/tutor/start', async (_req, res, next) => {
+  router.post('/auth/signup', (req, res) => {
+    const parsed = SignupSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid registration details.',
+      });
+    }
+
+    const result = registerPasswordAccount(parsed.data);
+    if ('error' in result) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.status(201).json(result);
+  });
+
+  router.post('/auth/login', (req, res) => {
+    const parsed = LoginSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid login credentials.',
+      });
+    }
+
+    const result = authenticatePasswordAccount(parsed.data);
+    if ('error' in result) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json(result);
+  });
+
+  router.get('/auth/me', requireAuth, (req, res) => {
+    return res.json({ user: req.user });
+  });
+
+  router.use('/tutor', tutorRateLimiter, requireAuth);
+
+  router.post('/tutor/start', async (req, res, next) => {
     try {
-      const session = await createRun();
+      const ownerUid = options.requireAuth === false ? null : req.user.uid;
+      const session = await createRun(ownerUid);
       return res.status(201).json(session);
     } catch (err) {
       return next(err);
@@ -87,7 +176,8 @@ export function createTutorRouter(options = {}) {
         });
       }
 
-      const session = await resetRun(parsed.data.runId);
+      const ownerUid = options.requireAuth === false ? null : req.user.uid;
+      const session = await resetRun(parsed.data.runId, ownerUid);
       return res.json(session);
     } catch (err) {
       return next(err);
@@ -103,9 +193,10 @@ export function createTutorRouter(options = {}) {
         });
       }
 
+      const ownerUid = options.requireAuth === false ? null : req.user.uid;
       const result = evaluateFn
-        ? await processLearnerMessage(parsed.data.runId, parsed.data.message, evaluateFn)
-        : await processLearnerMessage(parsed.data.runId, parsed.data.message);
+        ? await processLearnerMessage(parsed.data.runId, parsed.data.message, evaluateFn, ownerUid)
+        : await processLearnerMessage(parsed.data.runId, parsed.data.message, undefined, ownerUid);
       return res.json(result);
     } catch (err) {
       return next(err);
@@ -121,9 +212,10 @@ export function createTutorRouter(options = {}) {
         });
       }
 
+      const ownerUid = options.requireAuth === false ? null : req.user.uid;
       const result = evaluateFn
-        ? await revealSolution(parsed.data.runId, evaluateFn)
-        : await revealSolution(parsed.data.runId);
+        ? await revealSolution(parsed.data.runId, evaluateFn, ownerUid)
+        : await revealSolution(parsed.data.runId, undefined, ownerUid);
       return res.json(result);
     } catch (err) {
       return next(err);

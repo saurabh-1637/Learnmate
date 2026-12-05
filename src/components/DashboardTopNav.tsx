@@ -2,12 +2,15 @@ import { motion, useReducedMotion } from 'motion/react';
 import { LogOut, User } from 'lucide-react';
 import { LearnMateLogo } from './LearnMateLogo';
 import { LIQUID_EASE } from '../animations/variants';
+import { sanitizeSafeHttpsUrl } from '../firebase';
 
 export type DashboardTab = 'home' | 'learn' | 'progress' | 'profile';
 
 interface DashboardTopNavProps {
   activeTab: DashboardTab | 'binary-search';
   studentEmail: string;
+  studentName?: string;
+  photoUrl?: string;
   onSelectTab: (tab: DashboardTab) => void;
   onLogout: () => void;
 }
@@ -18,23 +21,26 @@ const TOP_NAV_ITEMS: Array<{ id: DashboardTab; label: string }> = [
   { id: 'progress', label: 'Progress' },
 ];
 
-function getStudentInitials(email: string): string {
-  const local = email.split('@')[0] || 'Student';
-  const parts = local.split(/[._-]+/).filter(Boolean);
+function getStudentInitials(email: string, name?: string): string {
+  const source = (name || '').trim() || email.split('@')[0] || 'Student';
+  const parts = source.split(/[\s._-]+/).filter(Boolean);
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
-  return local.slice(0, 2).toUpperCase();
+  return source.slice(0, 2).toUpperCase();
 }
 
 export function DashboardTopNav({
   activeTab,
   studentEmail,
+  studentName,
+  photoUrl,
   onSelectTab,
   onLogout,
 }: DashboardTopNavProps) {
   const shouldReduceMotion = useReducedMotion();
-  const initials = getStudentInitials(studentEmail);
+  const initials = getStudentInitials(studentEmail, studentName);
+  const safePhotoUrl = sanitizeSafeHttpsUrl(photoUrl);
 
   return (
     <motion.header
@@ -94,8 +100,8 @@ export function DashboardTopNav({
             type="button"
             onClick={() => onSelectTab('profile')}
             aria-label="Student profile"
-            title={studentEmail || 'Student profile'}
-            className={`relative flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-all cursor-pointer ${
+            title={studentEmail || studentName || 'Student profile'}
+            className={`relative flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center overflow-hidden rounded-full border transition-all cursor-pointer ${
               activeTab === 'profile'
                 ? 'border-[#7C3AED]/60 bg-gradient-to-br from-[#7C3AED]/20 to-[#EC4899]/20 text-[#5B21B6] shadow-sm'
                 : 'border-white/85 bg-white/70 text-[#2B2244] hover:bg-white/90'
@@ -105,7 +111,14 @@ export function DashboardTopNav({
                 '0 6px 16px -6px rgba(88, 52, 138, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
             }}
           >
-            {initials ? (
+            {safePhotoUrl ? (
+              <img
+                src={safePhotoUrl}
+                alt={studentName || 'Student avatar'}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : initials ? (
               <span className="font-display text-xs font-bold tracking-wide">
                 {initials}
               </span>

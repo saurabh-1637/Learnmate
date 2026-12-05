@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS runs (
   id UUID PRIMARY KEY,
+  owner_uid TEXT,
   status TEXT NOT NULL CHECK (status IN ('active', 'completed')),
   turns_used INTEGER NOT NULL DEFAULT 0 CHECK (turns_used >= 0 AND turns_used <= 3),
   hints_used INTEGER NOT NULL DEFAULT 0 CHECK (hints_used >= 0 AND hints_used <= 2),
@@ -11,6 +12,8 @@ CREATE TABLE IF NOT EXISTS runs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   completed_at TIMESTAMPTZ
 );
+
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS owner_uid TEXT;
 
 CREATE TABLE IF NOT EXISTS run_events (
   id UUID PRIMARY KEY,

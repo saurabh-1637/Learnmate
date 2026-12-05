@@ -1,0 +1,247 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'currentTopic',
+        'learningStatus',
+        'practiceSessions',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'photoUrl',
+        'currentTopic',
+        'learningStatus',
+        'practiceSessions',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.uid is string
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.uid == userId
+      && data.displayName is string
+      && data.displayName.size() >= 1
+      && data.displayName.size() <= 100
+      && (
+        !('photoUrl' in data) ||
+        (
+          data.photoUrl is string &&
+          data.photoUrl.size() <= 500 &&
+          (data.photoUrl == '' || data.photoUrl.matches('^https://.*'))
+        )
+      )
+      && data.currentTopic is string
+      && data.currentTopic.size() >= 1
+      && data.currentTopic.size() <= 80
+      && data.learningStatus in ['Not Started', 'In Progress', 'Completed']
+      && data.practiceSessions is int
+      && data.practiceSessions >= 0
+      && data.practiceSessions <= 100000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateUserInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'providerId', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'email', 'emailVerified', 'providerId', 'updatedAt'])
+      && data.uid is string
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.uid == userId
+      && data.email is string
+      && data.email.size() >= 3
+      && data.email.size() <= 254
+      && data.emailVerified is bool
+      && data.providerId is string
+      && data.providerId.size() >= 1
+      && data.providerId.size() <= 64
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningSession(data, userId, sessionId) {
+      return data.keys().hasAll([
+        'id',
+        'uid',
+        'topic',
+        'status',
+        'turnsUsed',
+        'hintsUsed',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'uid',
+        'topic',
+        'status',
+        'turnsUsed',
+        'hintsUsed',
+        'understandingLevel',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.id is string
+      && isValidId(data.id)
+      && data.id == sessionId
+      && data.uid is string
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.uid == userId
+      && data.topic is string
+      && data.topic.size() >= 1
+      && data.topic.size() <= 80
+      && data.status in ['active', 'completed']
+      && data.turnsUsed is int
+      && data.turnsUsed >= 0
+      && data.turnsUsed <= 3
+      && data.hintsUsed is int
+      && data.hintsUsed >= 0
+      && data.hintsUsed <= 2
+      && (
+        !('understandingLevel' in data) ||
+        data.understandingLevel in ['Demonstrated Understanding', 'Developing', 'Getting Started']
+      )
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // --- User Profile Collection (Non-PII) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().practiceSessions >= existing().practiceSessions
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentTopic', 'learningStatus', 'practiceSessions', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'currentTopic', 'learningStatus', 'practiceSessions', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // --- Isolated PII Subcollection ---
+      match /private/{docId} {
+        allow get: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateUserInfo(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateUserInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'providerId', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+
+      // --- Scoped Learning Sessions Subcollection ---
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidLearningSession(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidLearningSession(incoming(), userId, sessionId)
+          && existing().status != 'completed'
+          && incoming().uid == existing().uid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'turnsUsed',
+            'hintsUsed',
+            'understandingLevel',
+            'updatedAt'
+          ])
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow delete: if false;
+      }
+    }
+  }
+}

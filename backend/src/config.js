@@ -91,7 +91,7 @@ export function logStartupConfigStatus() {
     cachedStartupWarningsLogged = true;
     if (!cfg.status.dbConfigured) {
       console.warn(
-        '[startup] DATABASE_URL is not configured. Database-backed tutor endpoints will return 503 until configured.'
+        '[startup] DATABASE_URL is not configured. Using in-memory mock store for tutor sessions.'
       );
     }
     if (!cfg.status.apiKeyConfigured) {

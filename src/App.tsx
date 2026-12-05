@@ -7,6 +7,8 @@ import { LearnMateLogo } from './components/LearnMateLogo';
 import { AuthForms, type AuthViewMode } from './components/AuthForms';
 import { StudentDashboard } from './components/StudentDashboard';
 import { BinarySearchPage } from './components/BinarySearchPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import type { DashboardTab } from './components/DashboardTopNav';
 import { LIQUID_EASE, pageStageVariants } from './animations/variants';
 
@@ -19,7 +21,7 @@ function resolveRouteFromPath(pathname: string): AppRoute {
   return '/';
 }
 
-export default function App() {
+function AppShell() {
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
   );
@@ -28,6 +30,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<AuthViewMode>('login');
   const [direction, setDirection] = useState(1);
   const shouldReduceMotion = useReducedMotion();
+  const { user, authReady, logout } = useAuth();
 
   useEffect(() => {
     function handlePopState() {
@@ -45,6 +48,24 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
+  // Enforce client-side route protection once auth readiness settles
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user && route !== '/') {
+      if (window.location.pathname !== '/') {
+        window.history.replaceState({}, '', '/');
+      }
+      setRoute('/');
+    } else if (user && route === '/') {
+      setStudentEmail(user.email);
+      setDashboardTab('home');
+      if (window.location.pathname !== '/dashboard') {
+        window.history.replaceState({}, '', '/dashboard');
+      }
+      setRoute('/dashboard');
+    }
+  }, [authReady, user, route]);
+
   function handleSwitchMode(nextMode: AuthViewMode) {
     if (nextMode === 'signup' || (authMode === 'login' && nextMode === 'forgot')) {
       setDirection(1);
@@ -60,7 +81,9 @@ export default function App() {
     navigate('/dashboard');
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    await logout();
+    setStudentEmail('');
     setAuthMode('login');
     setDirection(-1);
     navigate('/');
@@ -75,6 +98,8 @@ export default function App() {
     navigate('/dashboard');
   }
 
+  const effectiveRoute: AppRoute = user ? route : '/';
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen w-full overflow-x-hidden flex flex-col">
@@ -82,7 +107,7 @@ export default function App() {
         <LiquidBackground />
 
         <AnimatePresence mode="wait">
-          {route === '/' && (
+          {effectiveRoute === '/' && (
             <motion.main
               key="auth-experience"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
@@ -126,14 +151,14 @@ export default function App() {
 
                   {/* Quiet legal/context line below card */}
                   <p className="mt-5 text-center text-[12.5px] text-[#6A6186]">
-                    LearnMate AI Student Portal · Protected by modern encryption standards
+                    LearnMate AI Student Portal · Protected by Google OAuth &amp; verified session tokens
                   </p>
                 </motion.div>
               </motion.div>
             </motion.main>
           )}
 
-          {route === '/dashboard' && (
+          {effectiveRoute === '/dashboard' && (
             <motion.div
               key="dashboard-experience"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
@@ -144,7 +169,7 @@ export default function App() {
             >
               <StudentDashboard
                 key={dashboardTab}
-                studentEmail={studentEmail}
+                studentEmail={user?.email || studentEmail}
                 initialTab={dashboardTab}
                 onOpenBinarySearch={handleOpenBinarySearch}
                 onLogout={handleLogout}
@@ -152,7 +177,7 @@ export default function App() {
             </motion.div>
           )}
 
-          {route === '/learn/binary-search' && (
+          {effectiveRoute === '/learn/binary-search' && (
             <motion.div
               key="binary-search-experience"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
@@ -169,5 +194,15 @@ export default function App() {
         </AnimatePresence>
       </div>
     </MotionConfig>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

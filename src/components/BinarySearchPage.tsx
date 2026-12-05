@@ -16,6 +16,7 @@ import {
   type UnderstandingLabel,
 } from '../services/tutorApi';
 import { LIQUID_EASE } from '../animations/variants';
+import { useAuth } from '../contexts/AuthContext';
 
 interface BinarySearchPageProps {
   onNavigateDashboard: (tab?: DashboardTab) => void;
@@ -46,6 +47,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
   const [tutorError, setTutorError] = useState<string | null>(null);
 
   const shouldReduceMotion = useReducedMotion();
+  const { recordSessionCompleted } = useAuth();
 
   const initRun = useCallback(async () => {
     setIsStarting(true);
@@ -116,6 +118,14 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           turn: response.turn,
         },
       ]);
+      if (response.isComplete && response.understanding) {
+        void recordSessionCompleted({
+          sessionId: runId,
+          turnsUsed: response.turn,
+          hintsUsed: response.hintsUsed,
+          understandingLevel: response.understanding,
+        });
+      }
       return true;
     } catch (err) {
       // Roll back optimistic learner message if the request failed before consuming a turn
@@ -161,6 +171,14 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           turn: response.turn,
         },
       ]);
+      if (response.isComplete && response.understanding) {
+        void recordSessionCompleted({
+          sessionId: runId,
+          turnsUsed: response.turn,
+          hintsUsed: response.hintsUsed,
+          understandingLevel: response.understanding,
+        });
+      }
     } catch (err) {
       if (err instanceof TutorRequestError && err.status === 409) {
         setIsComplete(true);

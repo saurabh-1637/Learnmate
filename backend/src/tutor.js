@@ -241,15 +241,15 @@ async function callGeminiStructured({ promptContents }) {
   }
 }
 
-export async function createRun() {
+export async function createRun(ownerUid = null) {
   return await withTransaction(async (client) => {
     const runId = crypto.randomUUID();
     const eventId = crypto.randomUUID();
 
     await client.query(
-      `INSERT INTO runs (id, status, turns_used, hints_used, clarification_used, understanding_level)
-       VALUES ($1, 'active', 0, 0, FALSE, NULL)`,
-      [runId]
+      `INSERT INTO runs (id, owner_uid, status, turns_used, hints_used, clarification_used, understanding_level)
+       VALUES ($1, $2, 'active', 0, 0, FALSE, NULL)`,
+      [runId, ownerUid]
     );
 
     await client.query(
@@ -271,16 +271,19 @@ export async function createRun() {
   });
 }
 
-export async function resetRun(previousRunId) {
+export async function resetRun(previousRunId, ownerUid = null) {
   return await withTransaction(async (client) => {
     if (previousRunId) {
       const prevResult = await client.query(
-        `SELECT id, status, turns_used FROM runs WHERE id = $1 FOR UPDATE`,
+        `SELECT id, owner_uid, status, turns_used FROM runs WHERE id = $1 FOR UPDATE`,
         [previousRunId]
       );
 
       if (prevResult.rows.length > 0) {
         const prev = prevResult.rows[0];
+        if (prev.owner_uid && ownerUid && prev.owner_uid !== ownerUid) {
+          throw new TutorApiError('You do not have permission to reset this tutor session.', 403);
+        }
         if (prev.status === 'active') {
           await client.query(
             `UPDATE runs
@@ -299,9 +302,9 @@ export async function resetRun(previousRunId) {
 
     const runId = crypto.randomUUID();
     await client.query(
-      `INSERT INTO runs (id, status, turns_used, hints_used, clarification_used, understanding_level)
-       VALUES ($1, 'active', 0, 0, FALSE, NULL)`,
-      [runId]
+      `INSERT INTO runs (id, owner_uid, status, turns_used, hints_used, clarification_used, understanding_level)
+       VALUES ($1, $2, 'active', 0, 0, FALSE, NULL)`,
+      [runId, ownerUid]
     );
 
     await client.query(
@@ -382,11 +385,12 @@ Provide the complete worked solution for finding target 31 in [3, 8, 12, 17, 23,
 export async function processLearnerMessage(
   runId,
   rawInput,
-  evaluateFn = callGeminiStructured
+  evaluateFn = callGeminiStructured,
+  ownerUid = null
 ) {
   return await withTransaction(async (client) => {
     const runRes = await client.query(
-      `SELECT id, status, turns_used, hints_used, clarification_used, understanding_level
+      `SELECT id, owner_uid, status, turns_used, hints_used, clarification_used, understanding_level
        FROM runs
        WHERE id = $1
        FOR UPDATE`,
@@ -398,6 +402,9 @@ export async function processLearnerMessage(
     }
 
     const run = runRes.rows[0];
+    if (run.owner_uid && ownerUid && run.owner_uid !== ownerUid) {
+      throw new TutorApiError('You do not have permission to access this tutor session.', 403);
+    }
     if (run.status === 'completed' || run.turns_used >= MAX_TURNS) {
       throw new TutorApiError(
         'This run has reached its 3-turn limit or is already complete. Click Start New Run to practice again.',
@@ -707,11 +714,12 @@ ${trimmed}
 
 export async function revealSolution(
   runId,
-  evaluateFn = callGeminiStructured
+  evaluateFn = callGeminiStructured,
+  ownerUid = null
 ) {
   return await withTransaction(async (client) => {
     const runRes = await client.query(
-      `SELECT id, status, turns_used, hints_used, clarification_used, understanding_level
+      `SELECT id, owner_uid, status, turns_used, hints_used, clarification_used, understanding_level
        FROM runs
        WHERE id = $1
        FOR UPDATE`,
@@ -723,6 +731,9 @@ export async function revealSolution(
     }
 
     const run = runRes.rows[0];
+    if (run.owner_uid && ownerUid && run.owner_uid !== ownerUid) {
+      throw new TutorApiError('You do not have permission to access this tutor session.', 403);
+    }
     if (run.status === 'completed' || run.turns_used >= MAX_TURNS) {
       throw new TutorApiError(
         'This run is already complete. Start a new run to practice again.',

@@ -23,7 +23,26 @@ export interface TutorApiResponse {
   nextStep: string | null;
 }
 
+export interface AuthApiUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  provider: string;
+  emailVerified: boolean;
+}
+
+export interface AuthApiResponse {
+  token: string;
+  user: AuthApiUser;
+}
+
 const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+let authTokenProvider: (() => Promise<string | null>) | null = null;
+
+export function setAuthTokenProvider(provider: (() => Promise<string | null>) | null) {
+  authTokenProvider = provider;
+}
 
 export class TutorRequestError extends Error {
   status: number;
@@ -35,15 +54,27 @@ export class TutorRequestError extends Error {
   }
 }
 
-async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  options?: RequestInit & { skipAuth?: boolean }
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options?.headers as Record<string, string>) || {}),
+  };
+
+  if (!options?.skipAuth && authTokenProvider) {
+    const token = await authTokenProvider();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options?.headers || {}),
-      },
       ...options,
+      headers,
     });
   } catch {
     throw new TutorRequestError(
@@ -66,11 +97,34 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
       'error' in data &&
       typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
-        : `Tutor request failed with status ${response.status}.`;
+        : `Request failed with status ${response.status}.`;
     throw new TutorRequestError(serverMessage, response.status);
   }
 
   return data as T;
+}
+
+export function loginWithPassword(
+  email: string,
+  password: string
+): Promise<AuthApiResponse> {
+  return requestJson<AuthApiResponse>('/api/auth/login', {
+    method: 'POST',
+    skipAuth: true,
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function signupWithPassword(
+  fullName: string,
+  email: string,
+  password: string
+): Promise<AuthApiResponse> {
+  return requestJson<AuthApiResponse>('/api/auth/signup', {
+    method: 'POST',
+    skipAuth: true,
+    body: JSON.stringify({ fullName, email, password }),
+  });
 }
 
 export function startTutorRun(): Promise<TutorApiResponse> {

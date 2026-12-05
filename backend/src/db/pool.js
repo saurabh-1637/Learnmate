@@ -42,6 +42,218 @@ export function resetPoolForTesting() {
   cachedPoolUrl = '';
 }
 
+function createMockPool() {
+  // MOCKED — in-memory store for runs and run_events when DATABASE_URL is not configured
+  const runs = new Map();
+  const runEvents = [];
+  const rowLocks = new Map();
+
+  function acquireRunLock(runId) {
+    const prev = rowLocks.get(runId) || Promise.resolve();
+    let releaseCurrent;
+    const current = new Promise((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const tail = prev.then(() => current);
+    rowLocks.set(runId, tail);
+
+    return prev.then(() => () => {
+      releaseCurrent();
+      if (rowLocks.get(runId) === tail) {
+        rowLocks.delete(runId);
+      }
+    });
+  }
+
+  function executeQuery(sql, params = [], txState = null) {
+    const normalized = String(sql || '').replace(/\s+/g, ' ').trim();
+    const upper = normalized.toUpperCase();
+
+    if (upper === 'SELECT 1') {
+      return { rows: [{ '?column?': 1 }] };
+    }
+
+    if (
+      upper.startsWith('CREATE TABLE') ||
+      upper.startsWith('CREATE INDEX') ||
+      upper.startsWith('CREATE UNIQUE INDEX') ||
+      upper.startsWith('ALTER TABLE')
+    ) {
+      return { rows: [] };
+    }
+
+    if (upper.startsWith('INSERT INTO RUNS')) {
+      const id = params[0];
+      const owner_uid = params.length > 1 ? params[1] : null;
+      runs.set(id, {
+        id,
+        owner_uid,
+        status: 'active',
+        turns_used: 0,
+        hints_used: 0,
+        clarification_used: false,
+        understanding_level: null,
+        created_at: new Date(),
+        completed_at: null,
+      });
+      return { rows: [] };
+    }
+
+    if (upper.startsWith('INSERT INTO RUN_EVENTS')) {
+      const id = params[0];
+      const run_id = params[1];
+      let event_type = params[2];
+      let turn_number;
+      let response_type;
+
+      if (upper.includes("VALUES ($1, $2, 'RUN_STARTED', 0, 'WELCOME')")) {
+        event_type = 'run_started';
+        turn_number = 0;
+        response_type = 'welcome';
+      } else if (upper.includes("VALUES ($1, $2, 'RUN_RESET', $3, 'REDIRECT')")) {
+        event_type = 'run_reset';
+        turn_number = params[2];
+        response_type = 'redirect';
+      } else if (upper.includes("VALUES ($1, $2, $3, $4, 'SOLUTION')")) {
+        event_type = params[2];
+        turn_number = params[3];
+        response_type = 'solution';
+      } else if (upper.includes("VALUES ($1, $2, 'LEARNER_SUBMISSION', $3, '")) {
+        event_type = 'learner_submission';
+        turn_number = params[2];
+        const match = normalized.match(/'([a-z_]+)'\s*\)$/i);
+        response_type = match ? match[1].toLowerCase() : 'redirect';
+      }
+
+      runEvents.push({
+        id,
+        run_id,
+        event_type,
+        turn_number,
+        response_type,
+        created_at: new Date(Date.now() + runEvents.length),
+      });
+      return { rows: [] };
+    }
+
+    if (upper.startsWith('SELECT') && upper.includes('FROM RUNS WHERE ID = $1')) {
+      const [id] = params;
+      const row = runs.get(id);
+      return { rows: row ? [{ ...row }] : [] };
+    }
+
+    if (upper.startsWith('SELECT') && upper.includes('FROM RUN_EVENTS WHERE RUN_ID = $1')) {
+      const [runId] = params;
+      const rows = runEvents
+        .filter((e) => e.run_id === runId)
+        .map((e) => ({
+          turn_number: e.turn_number,
+          event_type: e.event_type,
+          response_type: e.response_type,
+        }));
+      return { rows };
+    }
+
+    if (upper.startsWith('UPDATE RUNS SET')) {
+      const [id] = params;
+      const existing = runs.get(id);
+      if (!existing) return { rows: [] };
+
+      if (txState && !txState.savedRuns.has(id)) {
+        txState.savedRuns.set(id, { ...existing });
+      }
+
+      const updated = { ...existing };
+      if (upper.includes("STATUS = 'COMPLETED'")) {
+        updated.status = 'completed';
+        updated.completed_at = new Date();
+      }
+      if (upper.includes('TURNS_USED = $2')) {
+        updated.turns_used = params[1];
+      }
+      if (upper.includes("UNDERSTANDING_LEVEL = 'GETTING STARTED'")) {
+        updated.understanding_level = 'Getting Started';
+      } else if (upper.includes('UNDERSTANDING_LEVEL = $3')) {
+        updated.understanding_level = params[2];
+      }
+      if (upper.includes('CLARIFICATION_USED = TRUE')) {
+        updated.clarification_used = true;
+      }
+      if (upper.includes('HINTS_USED = $3')) {
+        updated.hints_used = params[2];
+      }
+
+      runs.set(id, updated);
+      return { rows: [] };
+    }
+
+    return { rows: [] };
+  }
+
+  return {
+    async query(sql, params) {
+      return executeQuery(sql, params);
+    },
+    async connect() {
+      const heldReleases = [];
+      let txState = null;
+
+      const releaseAllLocks = () => {
+        while (heldReleases.length > 0) {
+          const fn = heldReleases.pop();
+          fn();
+        }
+      };
+
+      return {
+        async query(sql, params) {
+          const upper = String(sql || '').trim().toUpperCase();
+          if (upper === 'BEGIN') {
+            txState = {
+              savedRuns: new Map(),
+              eventsStartLen: runEvents.length,
+              createdRunIds: [],
+            };
+            return { rows: [] };
+          }
+          if (upper === 'COMMIT') {
+            txState = null;
+            releaseAllLocks();
+            return { rows: [] };
+          }
+          if (upper === 'ROLLBACK') {
+            if (txState) {
+              for (const [id, prev] of txState.savedRuns.entries()) {
+                runs.set(id, prev);
+              }
+              for (const id of txState.createdRunIds) {
+                runs.delete(id);
+              }
+              runEvents.length = txState.eventsStartLen;
+              txState = null;
+            }
+            releaseAllLocks();
+            return { rows: [] };
+          }
+          if (upper.includes('FOR UPDATE') && Array.isArray(params) && params[0]) {
+            const releaseLock = await acquireRunLock(String(params[0]));
+            heldReleases.push(releaseLock);
+          }
+          if (txState && upper.startsWith('INSERT INTO RUNS') && Array.isArray(params) && params[0]) {
+            txState.createdRunIds.push(params[0]);
+          }
+          return executeQuery(sql, params, txState);
+        },
+        release() {
+          txState = null;
+          releaseAllLocks();
+        },
+      };
+    },
+    async end() {},
+  };
+}
+
 export function getPool() {
   if (cachedPoolUrl === '__TEST_POOL__') {
     if (!activePool) {
@@ -52,9 +264,12 @@ export function getPool() {
 
   const config = validateConfig(process.env);
   if (!config.databaseUrl) {
-    throw new DatabaseUnavailableError(
-      'Database is not configured. Set DATABASE_URL in backend/.env.'
-    );
+    if (!activePool || cachedPoolUrl !== '__MOCK_POOL__') {
+      console.warn('[AI Studio] DATABASE_URL not configured — using in-memory mock pool');
+      activePool = createMockPool();
+      cachedPoolUrl = '__MOCK_POOL__';
+    }
+    return activePool;
   }
 
   if (!activePool || cachedPoolUrl !== config.databaseUrl) {

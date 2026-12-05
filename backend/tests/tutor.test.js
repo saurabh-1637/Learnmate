@@ -192,6 +192,7 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
       createTutorRouter({
         evaluateFn: deterministicEvaluator,
         rateLimitMax: 200,
+        requireAuth: false,
       })
     );
 
@@ -517,7 +518,7 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
     const prevKey = process.env.GEMINI_API_KEY;
     delete process.env.GEMINI_API_KEY;
     const noKeyApp = express();
-    noKeyApp.use('/api', createTutorRouter({ rateLimitMax: 200 }));
+    noKeyApp.use('/api', createTutorRouter({ rateLimitMax: 200, requireAuth: false }));
     const noKeyServer = http.createServer(noKeyApp);
     await new Promise((resolve) => noKeyServer.listen(0, '127.0.0.1', resolve));
     const noKeyUrl = `http://127.0.0.1:${noKeyServer.address().port}`;
@@ -542,6 +543,7 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
       '/api',
       createTutorRouter({
         rateLimitMax: 200,
+        requireAuth: false,
         evaluateFn: async () => {
           const { TutorApiError } = await import('../src/tutor.js');
           throw new TutorApiError(
@@ -635,5 +637,93 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
     });
     assert.equal(tooLong.status, 400);
     assert.match(tooLong.data.error, /1000/);
+  });
+
+  it('Test 15: Protected tutor routes enforce Bearer authentication and per-user run ownership (IDOR prevention)', async () => {
+    const securedApp = express();
+    securedApp.use(
+      '/api',
+      createTutorRouter({
+        evaluateFn: deterministicEvaluator,
+        rateLimitMax: 200,
+        authRateLimitMax: 200,
+        requireAuth: true,
+      })
+    );
+    const securedServer = http.createServer(securedApp);
+    await new Promise((resolve) => securedServer.listen(0, '127.0.0.1', resolve));
+    const securedUrl = `http://127.0.0.1:${securedServer.address().port}`;
+
+    try {
+      // 1. Unauthenticated access must fail with 401
+      const unauthRes = await fetch(`${securedUrl}/api/tutor/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(unauthRes.status, 401);
+
+      // 2. Register Student A and Student B
+      const signupA = await fetch(`${securedUrl}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Alice Student',
+          email: `alice.${Date.now()}@university.edu`,
+          password: 'StrongPassword123!',
+        }),
+      });
+      assert.equal(signupA.status, 201);
+      const dataA = await signupA.json();
+      assert.ok(dataA.token.startsWith('lm_'));
+
+      // Wrong password login must fail with 401
+      const badLogin = await fetch(`${securedUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: dataA.user.email,
+          password: 'WrongPassword!',
+        }),
+      });
+      assert.equal(badLogin.status, 401);
+
+      const signupB = await fetch(`${securedUrl}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Bob Student',
+          email: `bob.${Date.now()}@university.edu`,
+          password: 'StrongPassword456!',
+        }),
+      });
+      assert.equal(signupB.status, 201);
+      const dataB = await signupB.json();
+
+      // 3. Student A starts a tutor run
+      const startA = await fetch(`${securedUrl}/api/tutor/start`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${dataA.token}`,
+        },
+        body: '{}',
+      });
+      assert.equal(startA.status, 201);
+      const runA = await startA.json();
+
+      // 4. Student B tries to access Student A's runId -> must fail with 403 Forbidden
+      const crossUserMsg = await fetch(`${securedUrl}/api/tutor/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${dataB.token}`,
+        },
+        body: JSON.stringify({ runId: runA.runId, message: 'low=0, high=8' }),
+      });
+      assert.equal(crossUserMsg.status, 403);
+    } finally {
+      await new Promise((resolve) => securedServer.close(resolve));
+    }
   });
 });

@@ -15,11 +15,14 @@ import {
   CheckCircle2,
   CircleDashed,
   Activity,
+  ShieldCheck,
 } from 'lucide-react';
 import { DashboardTopNav, type DashboardTab } from './DashboardTopNav';
 import { FloatingBottomNav } from './FloatingBottomNav';
 import { LiquidGlassCard } from './LiquidGlassCard';
 import { LIQUID_EASE } from '../animations/variants';
+import { useAuth } from '../contexts/AuthContext';
+import { sanitizeSafeHttpsUrl } from '../firebase';
 
 interface StudentDashboardProps {
   studentEmail: string;
@@ -29,31 +32,6 @@ interface StudentDashboardProps {
 }
 
 type DashboardView = DashboardTab;
-
-const OVERVIEW_CARDS = [
-  {
-    id: 'topic',
-    label: 'Current Learning Topic',
-    value: 'Binary Search',
-    icon: BookOpen,
-    accentClass: 'text-[#6D28D9]',
-  },
-  {
-    id: 'status',
-    label: 'Learning Status',
-    value: 'Not Started',
-    icon: CircleDashed,
-    accentClass: 'text-[#9333EA]',
-  },
-  {
-    id: 'sessions',
-    label: 'Practice Sessions',
-    value: '0',
-    icon: Activity,
-    accentClass: 'text-[#DB2777]',
-    isNumeric: true,
-  },
-];
 
 const LEARNING_STEPS = [
   {
@@ -93,6 +71,36 @@ export function StudentDashboard({
   const [activeView, setActiveView] = useState<DashboardView>(initialTab);
   const [hoveredArrayIdx, setHoveredArrayIdx] = useState<number>(3);
   const shouldReduceMotion = useReducedMotion();
+  const { user, profile } = useAuth();
+
+  const resolvedEmail = user?.email || studentEmail;
+  const resolvedName = user?.displayName || profile.displayName || 'Student';
+  const safePhotoUrl = sanitizeSafeHttpsUrl(user?.photoUrl || profile.photoUrl);
+
+  const overviewCards = [
+    {
+      id: 'topic',
+      label: 'Current Learning Topic',
+      value: profile.currentTopic || 'Binary Search',
+      icon: BookOpen,
+      accentClass: 'text-[#6D28D9]',
+    },
+    {
+      id: 'status',
+      label: 'Learning Status',
+      value: profile.learningStatus || 'Not Started',
+      icon: CircleDashed,
+      accentClass: 'text-[#9333EA]',
+    },
+    {
+      id: 'sessions',
+      label: 'Practice Sessions',
+      value: String(profile.practiceSessions ?? 0),
+      icon: Activity,
+      accentClass: 'text-[#DB2777]',
+      isNumeric: true,
+    },
+  ];
 
   function handleSelectTab(tab: DashboardTab) {
     setActiveView(tab);
@@ -107,7 +115,9 @@ export function StudentDashboard({
       {/* Top Navigation */}
       <DashboardTopNav
         activeTab={activeView}
-        studentEmail={studentEmail}
+        studentEmail={resolvedEmail}
+        studentName={resolvedName}
+        photoUrl={safePhotoUrl}
         onSelectTab={handleSelectTab}
         onLogout={onLogout}
       />
@@ -141,7 +151,7 @@ export function StudentDashboard({
               {/* 3. Learning Overview */}
               <section aria-label="Learning Overview">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5">
-                  {OVERVIEW_CARDS.map((card, index) => {
+                  {overviewCards.map((card, index) => {
                     const Icon = card.icon;
                     return (
                       <motion.div
@@ -511,7 +521,7 @@ export function StudentDashboard({
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5">
-                {OVERVIEW_CARDS.map((card) => {
+                {overviewCards.map((card) => {
                   const Icon = card.icon;
                   return (
                     <LiquidGlassCard key={card.id} maxTilt={3} className="p-6">
@@ -581,15 +591,32 @@ export function StudentDashboard({
 
               <LiquidGlassCard maxTilt={2.5} className="p-6 sm:p-8">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-[#1A142D]/8">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/85 bg-gradient-to-br from-[#7C3AED]/15 to-[#EC4899]/15 text-[#6D28D9]">
-                    <User className="h-7 w-7" strokeWidth={1.8} aria-hidden="true" />
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/85 bg-gradient-to-br from-[#7C3AED]/15 to-[#EC4899]/15 text-[#6D28D9]">
+                    {safePhotoUrl ? (
+                      <img
+                        src={safePhotoUrl}
+                        alt={resolvedName}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <User className="h-7 w-7" strokeWidth={1.8} aria-hidden="true" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h2 className="font-display text-[20px] font-bold text-[#1A142D]">
-                      Student Account
+                      {resolvedName !== 'Student' ? resolvedName : 'Student Account'}
                     </h2>
                     <p className="mt-0.5 text-[14.5px] text-[#534B6D] truncate">
-                      {studentEmail || 'student@learnmate.ai'}
+                      {resolvedEmail || 'student@learnmate.ai'}
+                    </p>
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#6D28D9]">
+                      <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                      <span>
+                        {user?.provider === 'google.com'
+                          ? 'Verified via Google Sign-In'
+                          : 'Verified Student Session'}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -597,18 +624,22 @@ export function StudentDashboard({
                 <div className="py-6 space-y-4 text-[14.5px]">
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-[#534B6D]">Current Learning Topic</span>
-                    <span className="font-semibold text-[#1A142D]">Binary Search</span>
+                    <span className="font-semibold text-[#1A142D]">
+                      {profile.currentTopic || 'Binary Search'}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-[#534B6D]">Learning Status</span>
                     <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A142D]">
                       <CheckCircle2 className="h-4 w-4 text-[#7C3AED]" strokeWidth={1.9} aria-hidden="true" />
-                      <span>Not Started</span>
+                      <span>{profile.learningStatus || 'Not Started'}</span>
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-[#534B6D]">Practice Sessions</span>
-                    <span className="font-semibold text-[#1A142D] tabular-nums">0</span>
+                    <span className="font-semibold text-[#1A142D] tabular-nums">
+                      {profile.practiceSessions ?? 0}
+                    </span>
                   </div>
                 </div>
 

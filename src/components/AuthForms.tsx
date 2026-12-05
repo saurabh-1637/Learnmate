@@ -9,6 +9,7 @@ import {
   Check,
   Loader2,
   Info,
+  AlertCircle,
 } from 'lucide-react';
 import { GlassInput } from './GlassInput';
 import {
@@ -21,6 +22,7 @@ import {
   validateEmail,
   type ValidationErrors,
 } from '../utils/validation';
+import { useAuth } from '../contexts/AuthContext';
 
 export type AuthViewMode = 'login' | 'signup' | 'forgot';
 
@@ -32,6 +34,7 @@ interface AuthFormsProps {
 }
 
 interface PendingNotice {
+  variant?: 'info' | 'error';
   title: string;
   detail: string;
 }
@@ -61,28 +64,45 @@ function GoogleGlyph() {
 
 function NoticeBanner({ notice }: { notice: PendingNotice | null }) {
   const shouldReduceMotion = useReducedMotion();
+  const isError = notice?.variant === 'error';
 
   return (
     <AnimatePresence>
       {notice && (
         <motion.div
-          role="status"
-          aria-live="polite"
+          role={isError ? 'alert' : 'status'}
+          aria-live={isError ? 'assertive' : 'polite'}
           initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -8, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
           transition={{ duration: 0.25, ease: LIQUID_EASE }}
-          className="rounded-2xl border border-[#7C3AED]/25 bg-white/75 px-4 py-3.5 text-left shadow-sm backdrop-blur-md"
+          className={`rounded-2xl border px-4 py-3.5 text-left shadow-sm backdrop-blur-md ${
+            isError
+              ? 'border-[#E11D48]/30 bg-white/85'
+              : 'border-[#7C3AED]/25 bg-white/75'
+          }`}
         >
           <div className="flex items-start gap-2.5">
-            <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-[#6D28D9]"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
+            {isError ? (
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#E11D48]"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            ) : (
+              <Info
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#6D28D9]"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            )}
             <div className="text-[13px] leading-relaxed text-[#2D234A]">
-              <p className="font-semibold text-[#1A142D]">{notice.title}</p>
-              <p className="mt-0.5 text-[#534B6D]">{notice.detail}</p>
+              <p className={`font-semibold ${isError ? 'text-[#9F1239]' : 'text-[#1A142D]'}`}>
+                {notice.title}
+              </p>
+              <p className={`mt-0.5 ${isError ? 'text-[#881337]' : 'text-[#534B6D]'}`}>
+                {notice.detail}
+              </p>
             </div>
           </div>
         </motion.div>
@@ -91,8 +111,32 @@ function NoticeBanner({ notice }: { notice: PendingNotice | null }) {
   );
 }
 
+function formatGoogleAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in was cancelled before completing.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This preview domain is not authorized in Firebase Authentication settings yet.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network connection error while contacting Google Sign-In. Please check your connection and retry.';
+  }
+  return err instanceof Error && err.message
+    ? err.message
+    : 'Unable to complete Google Sign-In. Please try again.';
+}
+
 export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: AuthFormsProps) {
   const shouldReduceMotion = useReducedMotion();
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail } = useAuth();
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -149,19 +193,23 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
     setErrors({});
     setIsSubmitting(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    setIsSubmitting(false);
-
-    if (onLoginSuccess) {
-      onLoginSuccess(loginEmail.trim());
-      return;
+    try {
+      const student = await signInWithEmail(loginEmail.trim(), loginPassword);
+      if (onLoginSuccess) {
+        onLoginSuccess(student.email);
+      }
+    } catch (err) {
+      setNotice({
+        variant: 'error',
+        title: 'Sign-in failed',
+        detail:
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify your credentials. Please try again.',
+      });
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setNotice({
-      title: 'Input validated — backend pending',
-      detail:
-        'Your credentials are formatted correctly. Student sign-in will connect to the authentication backend in the next phase.',
-    });
   }
 
   async function handleSignupSubmit(e: FormEvent<HTMLFormElement>) {
@@ -184,13 +232,27 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
     setErrors({});
     setIsSubmitting(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    setIsSubmitting(false);
-    setNotice({
-      title: 'Registration details validated',
-      detail:
-        'Account creation is ready on the client and will be connected to the backend service in the next phase.',
-    });
+    try {
+      const student = await signUpWithEmail(
+        fullName.trim(),
+        signupEmail.trim(),
+        signupPassword
+      );
+      if (onLoginSuccess) {
+        onLoginSuccess(student.email);
+      }
+    } catch (err) {
+      setNotice({
+        variant: 'error',
+        title: 'Account creation failed',
+        detail:
+          err instanceof Error
+            ? err.message
+            : 'Unable to create your student account right now.',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   async function handleForgotSubmit(e: FormEvent<HTMLFormElement>) {
@@ -206,13 +268,13 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
 
     setErrors({});
     setIsSubmitting(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 350));
     setIsSubmitting(false);
     setNotice({
-      title: 'Reset request validated',
+      variant: 'info',
+      title: 'Recovery guidance',
       detail:
-        'Password recovery emails will be dispatched once backend authentication is connected in the next phase.',
+        'If you signed in with Google, manage your password through your Google Account security settings. Otherwise, create a fresh student account or sign in with Google.',
     });
   }
 
@@ -222,13 +284,20 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
     setErrors({});
     setIsGoogleLoading(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    setIsGoogleLoading(false);
-    setNotice({
-      title: 'Google Sign-In unavailable in preview',
-      detail:
-        'OAuth sign-in is UI-ready and will be linked to backend authentication in a subsequent development phase.',
-    });
+    try {
+      const student = await signInWithGoogle(rememberMe);
+      if (onLoginSuccess) {
+        onLoginSuccess(student.email);
+      }
+    } catch (err) {
+      setNotice({
+        variant: 'error',
+        title: 'Google Sign-In failed',
+        detail: formatGoogleAuthError(err),
+      });
+    } finally {
+      setIsGoogleLoading(false);
+    }
   }
 
   return (
@@ -476,7 +545,7 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
 
             <motion.button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isGoogleLoading}
               whileHover={shouldReduceMotion ? undefined : { scale: 1.012 }}
               whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
               transition={{ type: 'spring', stiffness: 420, damping: 28 }}
@@ -495,6 +564,34 @@ export function AuthForms({ mode, direction, onSwitchMode, onLoginSuccess }: Aut
               )}
             </motion.button>
           </form>
+
+          <div className="my-4 flex items-center gap-3.5" aria-hidden="true">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
+            <span className="text-xs font-medium text-[#6A6186]">or</span>
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#1A142D]/12 to-[#1A142D]/12" />
+          </div>
+
+          <motion.button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={isSubmitting || isGoogleLoading}
+            whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
+            whileTap={shouldReduceMotion ? undefined : { scale: 0.988 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="lm-glass-button flex w-full min-h-[50px] items-center justify-center gap-3 rounded-2xl px-5 py-3 text-[14.5px] font-semibold cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            {isGoogleLoading ? (
+              <>
+                <Loader2 className="h-[18px] w-[18px] animate-spin text-[#7C3AED]" aria-hidden="true" />
+                <span>Connecting...</span>
+              </>
+            ) : (
+              <>
+                <GoogleGlyph />
+                <span>Continue with Google</span>
+              </>
+            )}
+          </motion.button>
 
           <div className="mt-5 text-center text-[14px] text-[#534B6D]">
             <span>Already have an account? </span>

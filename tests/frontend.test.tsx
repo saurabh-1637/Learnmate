@@ -113,9 +113,31 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            token: 'lm_test_bearer_token',
+            user: {
+              uid: 'pwd_test_student_1',
+              email: 'alex.rivera@university.edu',
+              displayName: 'Alex Rivera',
+              provider: 'password',
+              emailVerified: true,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       if (url.endsWith('/api/tutor/start')) {
+        const headers = (init?.headers || {}) as Record<string, string>;
+        if (!headers.Authorization?.startsWith('Bearer ')) {
+          return new Response(JSON.stringify({ error: 'Authentication required.' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         return new Response(
           JSON.stringify({
             runId: '11111111-1111-4111-8111-111111111111',
@@ -147,7 +169,7 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
     container.remove();
   });
 
-  it('Test 13: Mobile responsive layout structures render cleanly at 375px viewport across all views', async () => {
+  it('Test 13: Unauthenticated routes redirect to Login, and authenticated mobile views render cleanly at 375px', async () => {
     const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/App.css'), 'utf8');
     assert.match(appCss, /overflow-x:\s*hidden/);
 
@@ -157,15 +179,31 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
     });
     await flushUi(100);
 
-    // 1. Login page on 375px mobile hides desktop showcase and uses single-column grid
+    // 1. Login page on 375px mobile hides desktop showcase and includes Google Sign-In
     assert.ok(container.textContent?.includes('Welcome Back!'));
+    assert.ok(container.textContent?.includes('Continue with Google'));
     const showcaseWrapper = container.querySelector('.hidden.md\\:block');
     assert.ok(showcaseWrapper, '3D showcase must collapse cleanly on mobile via hidden md:block');
 
-    // 2. Navigate directly to /dashboard on mobile
+    // 2. Unauthenticated direct navigation to /dashboard redirects back to /
     await act(async () => {
       window.history.pushState({}, '', '/dashboard');
       window.dispatchEvent(new window.PopStateEvent('popstate'));
+    });
+    await flushUi(80);
+    assert.equal(window.location.pathname, '/');
+    assert.ok(container.textContent?.includes('Welcome Back!'));
+
+    // 3. Sign in to inspect authenticated mobile /dashboard and /learn/binary-search layouts
+    const emailInput = container.querySelector('#login-email') as HTMLInputElement;
+    const passwordInput = container.querySelector('#login-password') as HTMLInputElement;
+    const loginForm = emailInput.closest('form') as HTMLFormElement;
+    await act(async () => {
+      setNativeInputValue(emailInput, 'alex.rivera@university.edu');
+      setNativeInputValue(passwordInput, 'SecurePass123');
+    });
+    await act(async () => {
+      loginForm.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
     });
     await waitForText(container, 'Welcome back, Student!');
 
@@ -177,7 +215,7 @@ describe('LearnMate AI Frontend — Mobile Layout & Navigation Tests', () => {
     assert.ok(floatingDock.textContent?.includes('Progress'));
     assert.ok(floatingDock.textContent?.includes('Profile'));
 
-    // 3. Navigate to /learn/binary-search on mobile
+    // 4. Navigate to /learn/binary-search on mobile
     await act(async () => {
       window.history.pushState({}, '', '/learn/binary-search');
       window.dispatchEvent(new window.PopStateEvent('popstate'));
