@@ -509,7 +509,74 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
     );
   });
 
-  it('Test 11: Database unavailable returns 503 with no silent in-memory fallback', async () => {
+  it('Test 11: Gemini API unavailable (missing key 503 and upstream failure 502/503) leaves DB turns unchanged', async () => {
+    const start = await request('/api/tutor/start', { method: 'POST', body: {} });
+    const runId = start.data.runId;
+
+    // Spin up a router using the real callGeminiStructured path without GEMINI_API_KEY
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const noKeyApp = express();
+    noKeyApp.use('/api', createTutorRouter({ rateLimitMax: 200 }));
+    const noKeyServer = http.createServer(noKeyApp);
+    await new Promise((resolve) => noKeyServer.listen(0, '127.0.0.1', resolve));
+    const noKeyUrl = `http://127.0.0.1:${noKeyServer.address().port}`;
+
+    try {
+      const noKeyRes = await fetch(`${noKeyUrl}/api/tutor/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId, message: 'low=0, high=8' }),
+      });
+      const noKeyJson = await noKeyRes.json();
+      assert.equal(noKeyRes.status, 503);
+      assert.match(noKeyJson.error, /not configured|unavailable/i);
+    } finally {
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+      await new Promise((resolve) => noKeyServer.close(resolve));
+    }
+
+    // Spin up a router whose Gemini call fails mid-transaction; DB transaction must roll back
+    const failingApp = express();
+    failingApp.use(
+      '/api',
+      createTutorRouter({
+        rateLimitMax: 200,
+        evaluateFn: async () => {
+          const { TutorApiError } = await import('../src/tutor.js');
+          throw new TutorApiError(
+            'AI tutor service is temporarily unavailable. Please try again in a moment.',
+            503
+          );
+        },
+      })
+    );
+    const failingServer = http.createServer(failingApp);
+    await new Promise((resolve) => failingServer.listen(0, '127.0.0.1', resolve));
+    const failingUrl = `http://127.0.0.1:${failingServer.address().port}`;
+
+    try {
+      const failRes = await fetch(`${failingUrl}/api/tutor/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId, message: 'low=0, high=8' }),
+      });
+      const failJson = await failRes.json();
+      assert.equal(failRes.status, 503);
+      assert.match(failJson.error, /unavailable/i);
+
+      // Verify turns_used remained 0 (transaction rolled back)
+      const runRow = await pool.query('SELECT turns_used, hints_used FROM runs WHERE id = $1', [
+        runId,
+      ]);
+      assert.equal(runRow.rows[0].turns_used, 0);
+      assert.equal(runRow.rows[0].hints_used, 0);
+    } finally {
+      await new Promise((resolve) => failingServer.close(resolve));
+    }
+  });
+
+  it('Test 12: Database unavailable returns 503 with no silent in-memory fallback', async () => {
     setPoolForTesting({
       async query() {
         const err = new Error('connect ECONNREFUSED 127.0.0.1:5432');
@@ -536,7 +603,7 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
     }
   });
 
-  it('Test 12: Invalid run ID formats return 400 and unknown valid UUID returns 404 (plus 1000-char Zod check)', async () => {
+  it('Test 12b: Invalid run ID formats return 400, unknown valid UUID returns 404, unknown route returns 404, and >1000 chars returns 400', async () => {
     const badUuid = await request('/api/tutor/message', {
       method: 'POST',
       body: { runId: 'not-a-valid-uuid', message: 'hello' },
@@ -553,6 +620,10 @@ describe('LearnMate AI Backend — Part 5 Database, Security & State Tests', () 
     });
     assert.equal(missingUuid.status, 404);
     assert.match(missingUuid.data.error, /not found/i);
+
+    const unknownRoute = await request('/api/nonexistent');
+    assert.equal(unknownRoute.status, 404);
+    assert.match(unknownRoute.data.error, /not found/i);
 
     const start = await request('/api/tutor/start', { method: 'POST', body: {} });
     const tooLong = await request('/api/tutor/message', {

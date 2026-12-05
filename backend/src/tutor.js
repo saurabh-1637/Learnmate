@@ -123,6 +123,7 @@ function containsSensitiveLeak(text) {
     /GEMINI_API_KEY/i,
     /DATABASE_URL/i,
     /AIza[0-9A-Za-z_-]{20,}/,
+    /AQ\.[0-9A-Za-z_-]{20,}/,
     /process\.env/i,
     /<untrusted_learner_message>/i,
   ];
@@ -203,8 +204,20 @@ async function callGeminiStructured({ promptContents }) {
       throw new TutorApiError('AI tutor response blocked by safety policy.', 502);
     }
 
+    const allowedClassifications = new Set([
+      'correct',
+      'needs_clarification',
+      'incorrect',
+      'off_topic',
+      'injection',
+    ]);
+    const rawClassification = String(parsed.classification || '').trim().toLowerCase();
+    const classification = allowedClassifications.has(rawClassification)
+      ? rawClassification
+      : 'incorrect';
+
     return {
-      classification: String(parsed.classification || '').trim().toLowerCase(),
+      classification,
       message: parsed.message.trim(),
       nextStep: typeof parsed.nextStep === 'string' ? parsed.nextStep.trim() : '',
     };
@@ -213,11 +226,17 @@ async function callGeminiStructured({ promptContents }) {
       throw err;
     }
 
-    const status = err?.status || err?.statusCode || 502;
-    console.error('Gemini API request failed:', err?.message || err);
+    const upstreamStatus = Number(err?.status || err?.statusCode || 0);
+    const mappedStatus =
+      upstreamStatus === 429 || upstreamStatus === 503 || upstreamStatus === 504 ? 503 : 502;
+    const sanitizedLog = String(err?.message || 'Unknown error').replace(
+      /([?&]key=)[^&\s]+/gi,
+      '$1[REDACTED]'
+    );
+    console.error('Gemini API request failed:', sanitizedLog);
     throw new TutorApiError(
-      'AI tutor service failed to evaluate the response. Please try again.',
-      status >= 400 && status < 600 ? status : 502
+      'AI tutor service is temporarily unavailable. Please try again in a moment.',
+      mappedStatus
     );
   }
 }

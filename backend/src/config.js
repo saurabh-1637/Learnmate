@@ -2,11 +2,7 @@ import { z } from 'zod';
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
-  FRONTEND_URL: z
-    .string()
-    .trim()
-    .url('FRONTEND_URL must be a valid http/https URL.')
-    .default('http://localhost:5173'),
+  FRONTEND_URL: z.string().trim().default('http://localhost:5173'),
   APP_URL: z.string().trim().optional(),
   DATABASE_URL: z.string().trim().optional(),
   DB_SSL: z.enum(['true', 'false']).optional(),
@@ -14,6 +10,31 @@ const EnvSchema = z.object({
   GEMINI_MODEL: z.string().trim().optional(),
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(30),
 });
+
+function parseAllowedOrigins(frontendUrlRaw, appUrlRaw) {
+  const parts = String(frontendUrlRaw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const origin of parts) {
+    const valid = z.string().url().safeParse(origin);
+    if (!valid.success) {
+      throw new Error(
+        `Invalid server environment configuration: FRONTEND_URL contains invalid URL (${origin}).`
+      );
+    }
+  }
+
+  if (appUrlRaw && appUrlRaw !== 'MY_APP_URL') {
+    const validApp = z.string().url().safeParse(appUrlRaw);
+    if (validApp.success) {
+      parts.push(appUrlRaw);
+    }
+  }
+
+  return Array.from(new Set(parts));
+}
 
 function isPlaceholderDatabaseUrl(url) {
   if (!url) return true;
@@ -38,13 +59,15 @@ export function validateConfig(rawEnv = process.env) {
   }
 
   const data = parsed.data;
+  const allowedOrigins = parseAllowedOrigins(data.FRONTEND_URL, data.APP_URL);
   const dbConfigured = !isPlaceholderDatabaseUrl(data.DATABASE_URL);
   const apiKeyConfigured = !isPlaceholderApiKey(data.GEMINI_API_KEY);
   const modelValid = !isPlaceholderModel(data.GEMINI_MODEL || '');
 
   return {
     port: data.PORT,
-    frontendUrl: data.FRONTEND_URL,
+    frontendUrl: allowedOrigins[0] || 'http://localhost:5173',
+    allowedOrigins,
     appUrl: data.APP_URL || '',
     databaseUrl: dbConfigured ? data.DATABASE_URL : '',
     dbSsl: data.DB_SSL,
@@ -79,6 +102,14 @@ export function logStartupConfigStatus() {
     if (process.env.GEMINI_MODEL === 'your_supported_model_name') {
       console.warn(
         '[startup] GEMINI_MODEL is set to placeholder value. Set a supported Gemini model name.'
+      );
+    }
+    if (
+      process.env.NODE_ENV === 'production' &&
+      cfg.allowedOrigins.some((origin) => /localhost|127\.0\.0\.1/i.test(origin))
+    ) {
+      console.warn(
+        '[startup] FRONTEND_URL includes localhost in production mode. Set FRONTEND_URL to your deployed frontend origin.'
       );
     }
   }

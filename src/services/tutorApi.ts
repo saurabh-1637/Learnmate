@@ -23,7 +23,7 @@ export interface TutorApiResponse {
   nextStep: string | null;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export class TutorRequestError extends Error {
   status: number;

@@ -229,7 +229,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
         transition={{ duration: 0.45, ease: LIQUID_EASE }}
         className="relative z-20 mx-auto w-full max-w-[1320px] px-4 pt-4 sm:px-8 sm:pt-6 lg:px-12"
       >
-        <div className="lm-topbar-glass flex items-center justify-between gap-4 md:gap-8 rounded-[22px] px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="lm-topbar-glass flex items-center justify-between gap-2 sm:gap-4 md:gap-8 rounded-[22px] px-3 py-3 sm:px-6 sm:py-3.5">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
@@ -277,10 +277,11 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
               whileHover={shouldReduceMotion ? undefined : { scale: 1.02 }}
               whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-              className="lm-glass-button inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl px-3.5 sm:px-4 py-2 text-[13.5px] font-semibold text-[#1A142D] whitespace-nowrap shrink-0 cursor-pointer"
+              className="lm-glass-button inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] rounded-xl px-2.5 sm:px-4 py-2 text-[12.5px] sm:text-[13.5px] font-semibold text-[#1A142D] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="h-4 w-4 text-[#4F46E5]" strokeWidth={2} aria-hidden="true" />
-              <span>Back to Dashboard</span>
+              <ArrowLeft className="h-4 w-4 text-[#4F46E5] shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span className="sm:hidden">Dashboard</span>
+              <span className="hidden sm:inline">Back to Dashboard</span>
             </motion.button>
           </div>
         </div>

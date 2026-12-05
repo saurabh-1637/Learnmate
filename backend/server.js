@@ -9,11 +9,16 @@ dotenv.config();
 const config = logStartupConfigStatus();
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-const allowedOrigins = new Set(
-  [config.frontendUrl, config.appUrl].filter(Boolean)
-);
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const allowedOrigins = new Set(config.allowedOrigins);
 
 app.use(
   cors({
@@ -41,6 +46,6 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-app.listen(config.port, () => {
-  console.log(`LearnMate AI Tutor backend running on http://localhost:${config.port}`);
+app.listen(config.port, '0.0.0.0', () => {
+  console.log(`LearnMate AI Tutor backend running on http://0.0.0.0:${config.port}`);
 });

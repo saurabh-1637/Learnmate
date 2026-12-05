@@ -130,6 +130,10 @@ export function createTutorRouter(options = {}) {
     }
   });
 
+  router.use((_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   router.use((err, _req, res, _next) => {
     if (
       err instanceof DatabaseUnavailableError ||
