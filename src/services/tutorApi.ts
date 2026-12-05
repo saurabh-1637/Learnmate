@@ -25,6 +25,16 @@ export interface TutorApiResponse {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
+export class TutorRequestError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'TutorRequestError';
+    this.status = status;
+  }
+}
+
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -36,8 +46,9 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
       ...options,
     });
   } catch {
-    throw new Error(
-      'Unable to reach the AI tutor server. Ensure the backend is running on port 5000.'
+    throw new TutorRequestError(
+      'Unable to reach the AI tutor server. Ensure the backend service is running.',
+      503
     );
   }
 
@@ -56,7 +67,7 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
       typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `Tutor request failed with status ${response.status}.`;
-    throw new Error(serverMessage);
+    throw new TutorRequestError(serverMessage, response.status);
   }
 
   return data as T;

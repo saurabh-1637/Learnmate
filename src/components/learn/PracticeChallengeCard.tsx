@@ -7,6 +7,7 @@ interface PracticeChallengeCardProps {
   answer: string;
   isSubmitting: boolean;
   isRunComplete: boolean;
+  isTutorReady: boolean;
   hasSubmitted: boolean;
   onChangeAnswer: (value: string) => void;
   onSubmitAnswer: (answer: string) => Promise<void>;
@@ -24,6 +25,7 @@ export function PracticeChallengeCard({
   answer,
   isSubmitting,
   isRunComplete,
+  isTutorReady,
   hasSubmitted,
   onChangeAnswer,
   onSubmitAnswer,
@@ -33,10 +35,15 @@ export function PracticeChallengeCard({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (isSubmitting || isRunComplete) return;
+    if (isSubmitting || isRunComplete || !isTutorReady) return;
 
     if (!answer.trim()) {
       setValidationError('Please enter your step-by-step reasoning before submitting.');
+      return;
+    }
+
+    if (answer.length > 1000) {
+      setValidationError('Please keep your reasoning within 1000 characters.');
       return;
     }
 
@@ -115,8 +122,9 @@ export function PracticeChallengeCard({
           <textarea
             id="binary-search-answer"
             rows={4}
+            maxLength={1000}
             value={answer}
-            disabled={isRunComplete || isSubmitting}
+            disabled={isRunComplete || isSubmitting || !isTutorReady}
             onChange={(e) => {
               onChangeAnswer(e.target.value);
               if (validationError) setValidationError('');
@@ -124,13 +132,20 @@ export function PracticeChallengeCard({
             placeholder={
               isRunComplete
                 ? 'This run is complete. Click Start New Run in the tutor panel to try again.'
-                : 'Example: Initial low = 0, high = 8, first mid = 4 (value 23), eliminate left half...'
+                : !isTutorReady
+                  ? 'Waiting for tutor session to connect...'
+                  : 'Example: Initial low = 0, high = 8, first mid = 4 (value 23), eliminate left half...'
             }
             aria-invalid={Boolean(validationError)}
             className={`lm-glass-input w-full rounded-2xl px-4 py-3 text-[14.5px] leading-relaxed text-[#1A142D] placeholder:text-[#7E789C] resize-y min-h-[112px] disabled:opacity-70 ${
               validationError ? 'lm-glass-input--error' : ''
             }`}
           />
+          {answer.length >= 800 && (
+            <p className="mt-1 text-right font-mono-math text-[11.5px] text-[#534B6D] tabular-nums">
+              {answer.length}/1000 characters
+            </p>
+          )}
         </div>
 
         <AnimatePresence mode="wait">
@@ -173,7 +188,7 @@ export function PracticeChallengeCard({
         <div className="pt-1">
           <motion.button
             type="submit"
-            disabled={isSubmitting || isRunComplete}
+            disabled={isSubmitting || isRunComplete || !isTutorReady}
             whileHover={shouldReduceMotion ? undefined : { scale: 1.012 }}
             whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}

@@ -268,37 +268,45 @@ export function AITutorPanel({
       </AnimatePresence>
 
       {/* Live Chat Input & Send Button */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2">
-        <label htmlFor="tutor-chat-input" className="sr-only">
-          Explain your Binary Search reasoning
-        </label>
-        <input
-          id="tutor-chat-input"
-          type="text"
-          value={draftMessage}
-          onChange={(e) => setDraftMessage(e.target.value)}
-          disabled={inputDisabled}
-          placeholder={
-            isComplete
-              ? 'Run complete — start a new run'
-              : !runId
-                ? 'Waiting for tutor connection...'
-                : 'Explain your step-by-step reasoning...'
-          }
-          className="lm-glass-input w-full min-h-[46px] rounded-2xl px-4 py-2.5 text-[14px] text-[#1A142D] placeholder:text-[#7E789C] disabled:opacity-65 disabled:cursor-not-allowed"
-        />
-        <button
-          type="submit"
-          disabled={inputDisabled}
-          aria-label="Send message to AI tutor"
-          className="lm-learn-cta flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-        >
-          {isSending ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Send className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
+      <form onSubmit={handleSubmit} className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <label htmlFor="tutor-chat-input" className="sr-only">
+            Explain your Binary Search reasoning
+          </label>
+          <input
+            id="tutor-chat-input"
+            type="text"
+            maxLength={1000}
+            value={draftMessage}
+            onChange={(e) => setDraftMessage(e.target.value)}
+            disabled={inputDisabled}
+            placeholder={
+              isComplete
+                ? 'Run complete — start a new run'
+                : !runId
+                  ? 'Waiting for tutor connection...'
+                  : 'Explain your step-by-step reasoning...'
+            }
+            className="lm-glass-input w-full min-h-[46px] rounded-2xl px-4 py-2.5 text-[14px] text-[#1A142D] placeholder:text-[#7E789C] disabled:opacity-65 disabled:cursor-not-allowed"
+          />
+          <button
+            type="submit"
+            disabled={inputDisabled}
+            aria-label="Send message to AI tutor"
+            className="lm-learn-cta flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+          >
+            {isSending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+            )}
+          </button>
+        </div>
+        {draftMessage.length >= 800 && (
+          <p className="text-right font-mono-math text-[11px] text-[#534B6D] tabular-nums">
+            {draftMessage.length}/1000 characters
+          </p>
+        )}
       </form>
 
       {/* Action Buttons: Show Solution & Start New Run */}

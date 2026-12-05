@@ -12,6 +12,7 @@ import {
   sendTutorMessage,
   requestTutorSolution,
   resetTutorRun,
+  TutorRequestError,
   type UnderstandingLabel,
 } from '../services/tutorApi';
 import { LIQUID_EASE } from '../animations/variants';
@@ -83,8 +84,8 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
     void initRun();
   }, [initRun]);
 
-  async function handleSendMessage(messageText: string) {
-    if (!runId || isComplete || isSending) return;
+  async function handleSendMessage(messageText: string): Promise<boolean> {
+    if (!runId || isComplete || isSending) return false;
 
     setTutorError(null);
     const optimisticLearnerId = `learner-${Date.now()}`;
@@ -115,22 +116,27 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
           turn: response.turn,
         },
       ]);
+      return true;
     } catch (err) {
       // Roll back optimistic learner message if the request failed before consuming a turn
       setMessages((prev) => prev.filter((item) => item.id !== optimisticLearnerId));
+      if (err instanceof TutorRequestError && err.status === 409) {
+        setIsComplete(true);
+      }
       setTutorError(
         err instanceof Error
           ? err.message
           : 'Failed to receive response from the AI tutor.'
       );
+      return false;
     } finally {
       setIsSending(false);
     }
   }
 
   async function handlePracticeSubmit(answerText: string) {
-    setHasSubmittedChallenge(true);
-    await handleSendMessage(answerText);
+    const succeeded = await handleSendMessage(answerText);
+    setHasSubmittedChallenge(succeeded);
   }
 
   async function handleShowSolution() {
@@ -156,6 +162,9 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
         },
       ]);
     } catch (err) {
+      if (err instanceof TutorRequestError && err.status === 409) {
+        setIsComplete(true);
+      }
       setTutorError(
         err instanceof Error
           ? err.message
@@ -339,6 +348,7 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
                 answer={practiceAnswer}
                 isSubmitting={isSending}
                 isRunComplete={isComplete}
+                isTutorReady={Boolean(runId) && !isStarting}
                 hasSubmitted={hasSubmittedChallenge}
                 onChangeAnswer={(value) => {
                   setPracticeAnswer(value);
@@ -361,7 +371,9 @@ export function BinarySearchPage({ onNavigateDashboard }: BinarySearchPageProps)
                 isStarting={isStarting}
                 isSending={isSending}
                 error={tutorError}
-                onSendMessage={handleSendMessage}
+                onSendMessage={async (msg) => {
+                  await handleSendMessage(msg);
+                }}
                 onShowSolution={handleShowSolution}
                 onStartNewRun={handleStartNewRun}
                 onRetryStart={initRun}
